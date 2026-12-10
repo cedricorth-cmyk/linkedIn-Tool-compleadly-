@@ -1,3 +1,5 @@
+import { eq } from "drizzle-orm";
+import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { activeAccount } from "@/lib/access";
 import { isLive } from "@/engine/providers";
@@ -12,12 +14,15 @@ const STATUS: Record<string, string> = {
   eingeschraenkt: "Von LinkedIn eingeschränkt",
 };
 
+const { campaigns } = schema;
+
 export default async function SettingsPage({ searchParams }: PageProps<"/einstellungen">) {
   const user = await requireUser();
   const { account } = await activeAccount(user.id);
   if (!account) return null;
   const sp = await searchParams;
   const unipile = unipileConfigured();
+  const campaignList = await db.select({ id: campaigns.id, name: campaigns.name }).from(campaigns).where(eq(campaigns.accountId, account.id));
   const serverLive = process.env.LINKEDIN_MODE === "live";
 
   return (
@@ -58,11 +63,12 @@ export default async function SettingsPage({ searchParams }: PageProps<"/einstel
       <AccountForm account={account} />
 
       <section className="card space-y-2">
-        <h2 className="font-semibold">Bereits Kontaktierte importieren (z. B. CompLeadly)</h2>
+        <h2 className="font-semibold">CompLeadly-Daten übernehmen</h2>
         <p className="text-sm text-slate-600">
-          CSV-Export mit einer Spalte für die LinkedIn-Profiladresse. Alle Personen darin kommen auf die Sperrliste und werden nie angeschrieben.
+          CSV- oder JSON-Export mit LinkedIn-Profiladresse. Übernommen werden Name, Firma, Status, Vernetzungsdatum und, falls vorhanden, der Nachrichtenverlauf.
+          Standard: Alle Personen kommen auf die Sperrliste und werden nie erneut angeschrieben. Mehrfach importieren ist unschädlich.
         </p>
-        <ImportForm accountId={account.id} />
+        <ImportForm accountId={account.id} campaigns={campaignList} />
       </section>
 
       {account.status === "test" && (

@@ -15,6 +15,27 @@
       "when": 1796898411576,
       "tag": "0001_etappe2",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796899086169,
+      "tag": "0002_ausbau",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796899087168,
+      "tag": "0003_search_url_entfernt",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796899867392,
+      "tag": "0004_inmail",
+      "breakpoints": true
     }
   ]
 }

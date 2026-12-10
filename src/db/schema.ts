@@ -10,6 +10,8 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   /** Darf Nutzer und LinkedIn-Konten anlegen */
   isAdmin: boolean("is_admin").default(false).notNull(),
+  /** Wird erhöht, wenn alle Anmeldungen ungültig werden sollen (z. B. nach Passwortwechsel) */
+  sessionVersion: integer("session_version").default(0).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -63,6 +65,12 @@ export type CampaignSettings = {
   skipWithoutPhoto: boolean;
   /** Zeitfenster für den Lauf, Ortszeit Europe/Berlin */
   window: { start: string; end: string };
+  /** Version 2: neuesten Beitrag vernetzter Kontakte liken (0 = aus) */
+  likePosts?: { max: number };
+  /** Version 2: Unternehmensseite der besuchten Personen folgen (0 = aus) */
+  followCompany?: { max: number };
+  /** InMails an offene Profile der Zielgruppe statt Einladung (0 = aus) */
+  inmail?: { max: number };
 };
 
 export const campaigns = pgTable("campaigns", {
@@ -72,23 +80,28 @@ export const campaigns = pgTable("campaigns", {
   /** Wochentage 0 = Sonntag … 6 = Samstag */
   weekdays: integer("weekdays").array().notNull(),
   active: boolean("active").default(true).notNull(),
-  /** LinkedIn-Such-URL der Zielgruppe (normale Suche) */
-  searchUrl: text("search_url"),
+  /** LinkedIn-Such-URLs der Zielgruppe (normale Suche), werden nacheinander abgearbeitet */
+  searchUrls: text("search_urls").array().default(sql`'{}'::text[]`).notNull(),
+  /** Welche Such-URL gerade dran ist */
+  searchIndex: integer("search_index").default(0).notNull(),
   settings: jsonb("settings").$type<CampaignSettings>().notNull(),
   /** Stand in der Suchliste (Seite) */
   searchCursor: text("search_cursor"),
   searchExhaustedAt: timestamp("search_exhausted_at", { withTimezone: true }),
   message1: text("message1").notNull(),
   message2: text("message2").notNull(),
+  /** InMail an offene Profile (braucht LinkedIn Premium) */
+  inmailSubject: text("inmail_subject").default("").notNull(),
+  inmailText: text("inmail_text").default("").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const leadStatus = pgEnum("lead_status", [
   "neu", "besucht", "eingeladen", "zurueckgezogen", "vernetzt",
-  "nachricht1", "nachricht2", "geantwortet", "gesperrt",
+  "nachricht1", "nachricht2", "geantwortet", "gesperrt", "inmail",
 ]);
 
-export const leadSource = pgEnum("lead_source", ["zielgruppe", "profilbesucher", "compleadly_import"]);
+export const leadSource = pgEnum("lead_source", ["zielgruppe", "profilbesucher", "compleadly_import", "import"]);
 export const gender = pgEnum("gender", ["m", "w"]);
 
 export const leads = pgTable("leads", {
@@ -111,7 +124,14 @@ export const leads = pgTable("leads", {
   /** Grund, warum die Automatik die Person auslässt (z. B. kein Foto) */
   skipReason: text("skip_reason"),
   followedAt: timestamp("followed_at", { withTimezone: true }),
+  likedAt: timestamp("liked_at", { withTimezone: true }),
+  /** LinkedIn-ID der Firma (für "Unternehmensseite folgen") */
+  companyProviderId: text("company_provider_id"),
+  companyFollowedAt: timestamp("company_followed_at", { withTimezone: true }),
   hasPhoto: boolean("has_photo").default(true).notNull(),
+  /** Offenes Profil: kostenlose InMail möglich */
+  openProfile: boolean("open_profile").default(false).notNull(),
+  inmailAt: timestamp("inmail_at", { withTimezone: true }),
   source: leadSource("source").default("zielgruppe").notNull(),
   status: leadStatus("status").default("neu").notNull(),
   visitedAt: timestamp("visited_at", { withTimezone: true }),
@@ -132,7 +152,7 @@ export const leads = pgTable("leads", {
 ]);
 
 export const messageDirection = pgEnum("message_direction", ["raus", "rein"]);
-export const messageKind = pgEnum("message_kind", ["nachricht1", "nachricht2", "antwort", "manuell"]);
+export const messageKind = pgEnum("message_kind", ["nachricht1", "nachricht2", "antwort", "manuell", "inmail"]);
 
 export const messages = pgTable("messages", {
   id: serial("id").primaryKey(),
@@ -146,7 +166,8 @@ export const messages = pgTable("messages", {
 }, (t) => [
   index("messages_lead_idx").on(t.leadId),
   // Jede Kampagnen-Nachricht geht je Person höchstens einmal raus
-  uniqueIndex("messages_once_uq").on(t.leadId, t.kind).where(sql`kind in ('nachricht1', 'nachricht2')`),
+  // = nachricht1, nachricht2, inmail (neue Enum-Werte dürfen in derselben Migration nicht vorkommen)
+  uniqueIndex("messages_once_uq").on(t.leadId, t.kind).where(sql`kind not in ('antwort', 'manuell')`),
 ]);
 
 export const logLevel = pgEnum("log_level", ["info", "warnung", "fehler"]);
@@ -182,9 +203,11 @@ export const blocklist = pgTable("blocklist", {
   index("blocklist_provider_idx").on(t.accountId, t.providerId),
 ]);
 
-export const runStatus = pgEnum("run_status", ["geplant", "laeuft", "fertig", "abgebrochen", "uebersprungen"]);
+export const runStatus = pgEnum("run_status", ["geplant", "laeuft", "fertig", "abgebrochen", "uebersprungen", "probelauf"]);
 
 export type RunSummary = Record<string, number | string>;
+/** Einzelne Aktion eines Laufs (für Probeläufe sichtbar) */
+export type RunAction = { step: string; action: string; who: string; detail?: string };
 
 /** Ein Lauf = eine Kampagne an einem Tag */
 export const runs = pgTable("runs", {
@@ -199,11 +222,36 @@ export const runs = pgTable("runs", {
   status: runStatus("status").default("geplant").notNull(),
   manual: boolean("manual").default(false).notNull(),
   summary: jsonb("summary").$type<RunSummary>(),
+  /** Liste der Aktionen (nur Probelauf) */
+  details: jsonb("details").$type<RunAction[]>(),
   error: text("error"),
 }, (t) => [
   index("runs_account_idx").on(t.accountId, t.day),
   uniqueIndex("runs_daily_uq").on(t.accountId, t.campaignId, t.day).where(sql`manual = false`),
 ]);
+
+/** Globale Einstellungen: Not-Aus, Herzschlag des Workers, Impressum, Datenschutz */
+export const appSettings = pgTable("app_settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/** Links für "Passwort vergessen" (nur der Hash wird gespeichert) */
+export const passwordResets = pgTable("password_resets", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+});
+
+/** Anmeldeversuche, für die Sperre nach zu vielen Fehlversuchen */
+export const loginAttempts = pgTable("login_attempts", {
+  id: serial("id").primaryKey(),
+  email: text("email").notNull(),
+  success: boolean("success").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [index("login_attempts_email_idx").on(t.email, t.createdAt)]);
 
 /** Bereits verarbeitete Webhook-Ereignisse (Unipile wiederholt bei Fehlern) */
 export const webhookEvents = pgTable("webhook_events", {

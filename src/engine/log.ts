@@ -10,7 +10,7 @@ export type LogInput = {
   campaignId?: number | null;
   leadId?: number | null;
   /** Für Tageslimits: einladung, besuch, folgen, nachricht, rueckzug */
-  kind?: "einladung" | "besuch" | "folgen" | "nachricht" | "rueckzug" | null;
+  kind?: "einladung" | "besuch" | "folgen" | "nachricht" | "rueckzug" | "like" | "firma" | null;
   at?: Date;
 };
 
@@ -34,4 +34,11 @@ export async function usedSince(accountId: number, since: Date): Promise<DailyBu
     .groupBy(schema.logEntries.kind);
   const get = (k: string) => rows.find((r) => r.kind === k)?.n ?? 0;
   return { invites: get("einladung"), visits: get("besuch"), messages: get("nachricht") };
+}
+
+/** Anzahl Aktionen einer Art seit einem Zeitpunkt (z. B. "like", "firma") */
+export async function countKindSince(accountId: number, kind: string, since: Date): Promise<number> {
+  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.logEntries)
+    .where(and(eq(schema.logEntries.accountId, accountId), eq(schema.logEntries.kind, kind), gte(schema.logEntries.createdAt, since)));
+  return r?.n ?? 0;
 }

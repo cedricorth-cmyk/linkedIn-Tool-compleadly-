@@ -23,6 +23,7 @@ export const STATUS_LABEL: Record<string, string> = {
   nachricht1: "Nachricht 1",
   nachricht2: "Nachricht 2",
   geantwortet: "Geantwortet",
+  inmail: "InMail gesendet",
   gesperrt: "Gesperrt",
 };
 
@@ -30,4 +31,5 @@ export const SOURCE_LABEL: Record<string, string> = {
   zielgruppe: "Zielgruppe",
   profilbesucher: "Profilbesucher",
   compleadly_import: "Import CompLeadly",
+  import: "CSV-Import",
 };

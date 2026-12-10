@@ -10,8 +10,12 @@ export type Profile = {
   lastName: string;
   headline: string | null;
   company?: string | null;
+  /** LinkedIn-ID der aktuellen Firma (für „Unternehmensseite folgen“) */
+  companyProviderId?: string | null;
   profileUrl: string;
   hasPhoto: boolean;
+  /** Offenes Profil (InMail kostenlos möglich) */
+  openProfile?: boolean;
   /** Bereits vernetzt */
   isRelation?: boolean;
   /** Offene Einladung von uns */
@@ -49,6 +53,10 @@ export interface LinkedInProvider {
   /** Profil besuchen (zählt als Besuch, die Person sieht es) */
   visit(providerIdOrPublicId: string): Promise<Profile>;
   follow(providerId: string): Promise<void>;
+  /** Version 2: neuesten eigenen Beitrag der Person liken. false = kein passender Beitrag */
+  likeLatestPost(providerId: string): Promise<boolean>;
+  /** Version 2: Unternehmensseite folgen */
+  followCompany(companyProviderId: string): Promise<void>;
   invite(providerId: string): Promise<{ invitationId: string }>;
   sentInvitations(): Promise<SentInvitation[]>;
   cancelInvitation(invitationId: string): Promise<void>;
@@ -59,6 +67,8 @@ export interface LinkedInProvider {
   /** Hat die Person seit diesem Zeitpunkt geschrieben? */
   repliedSince(providerId: string, chatId: string | null, since: Date): Promise<boolean>;
   sendMessage(providerId: string, chatId: string | null, text: string): Promise<{ chatId: string; messageId: string }>;
+  /** InMail an eine nicht vernetzte Person (braucht LinkedIn Premium) */
+  sendInMail(providerId: string, subject: string, text: string): Promise<{ chatId: string; messageId: string }>;
   /** Nur Simulator: Ereignisse, die sonst als Webhook kämen */
   pollEvents?(since: Date): Promise<ProviderEvent[]>;
 }

@@ -15,7 +15,8 @@ function key() {
 }
 
 export async function createSession(userId: number) {
-  const token = await new SignJWT({ uid: userId })
+  const [u] = await db.select({ sv: schema.users.sessionVersion }).from(schema.users).where(eq(schema.users.id, userId));
+  const token = await new SignJWT({ uid: userId, sv: u?.sv ?? 0 })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${MAX_AGE}s`)
@@ -40,10 +41,12 @@ export async function currentUser() {
     const { payload } = await jwtVerify(token, key());
     const uid = Number(payload.uid);
     const [user] = await db
-      .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email, isAdmin: schema.users.isAdmin })
+      .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email, isAdmin: schema.users.isAdmin, sv: schema.users.sessionVersion })
       .from(schema.users)
       .where(eq(schema.users.id, uid));
-    return user ?? null;
+    // Nach Passwortwechsel sind alte Anmeldungen ungültig
+    if (!user || user.sv !== Number(payload.sv ?? 0)) return null;
+    return { id: user.id, name: user.name, email: user.email, isAdmin: user.isAdmin };
   } catch {
     return null;
   }

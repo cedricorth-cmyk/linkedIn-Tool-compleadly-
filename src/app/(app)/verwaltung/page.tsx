@@ -1,13 +1,17 @@
 import { asc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
-import { addAccountToUser } from "../actions";
+import { addAccountToUser, setKillSwitch } from "../actions";
+import { killSwitch } from "@/engine/settings";
+import { legalText } from "@/lib/legal";
+import { LegalForm } from "./legal-form";
 import { NewUserForm, ResetPasswordForm } from "./forms";
 
 const STATUS: Record<string, string> = { test: "Simulation", verbunden: "Verbunden", getrennt: "Getrennt", eingeschraenkt: "Eingeschränkt" };
 
 export default async function AdminPage() {
   await requireAdmin();
+  const [kill, impressum, datenschutz] = await Promise.all([killSwitch(), legalText("impressum"), legalText("datenschutz")]);
   const [users, accounts] = await Promise.all([
     db.select({ id: schema.users.id, name: schema.users.name, email: schema.users.email, isAdmin: schema.users.isAdmin })
       .from(schema.users).orderBy(asc(schema.users.id)),
@@ -20,6 +24,13 @@ export default async function AdminPage() {
       <p className="text-sm text-slate-600">
         Jeder Nutzer sieht nur seine eigenen LinkedIn-Konten, Kampagnen, Leads und Protokolle. Hier legst du neue Nutzer und Konten an.
       </p>
+      <section className={`card space-y-2 ${kill ? "border-red-300 bg-red-50" : ""}`}>
+        <h2 className="font-semibold">Not-Aus</h2>
+        <p className="text-sm text-slate-600">Stoppt sofort alle Konten aller Nutzer. Laufende Läufe brechen vor der nächsten Aktion ab. Antworten werden weiter erfasst.</p>
+        <form action={setKillSwitch.bind(null, !kill)}>
+          <button className={kill ? "btn-primary" : "btn-danger"}>{kill ? "Not-Aus aufheben" : "Not-Aus: alles stoppen"}</button>
+        </form>
+      </section>
       <NewUserForm />
       <div className="space-y-3">
         {users.map((u) => (
@@ -46,6 +57,15 @@ export default async function AdminPage() {
           </div>
         ))}
       </div>
+      <details className="card">
+        <summary className="cursor-pointer font-semibold">Impressum bearbeiten</summary>
+        <div className="mt-3"><LegalForm kind="impressum" text={impressum} /></div>
+      </details>
+      <details className="card">
+        <summary className="cursor-pointer font-semibold">Datenschutzerklärung bearbeiten</summary>
+        <p className="mt-2 text-xs text-slate-500">Vorlage, keine Rechtsberatung. Bitte vor dem Start prüfen lassen.</p>
+        <div className="mt-3"><LegalForm kind="datenschutz" text={datenschutz} /></div>
+      </details>
     </div>
   );
 }

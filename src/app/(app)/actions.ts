@@ -4,18 +4,22 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import bcrypt from "bcryptjs";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
-import { destroySession, requireAdmin, requireUser } from "@/lib/auth";
+import { createSession, destroySession, requireAdmin, requireUser } from "@/lib/auth";
 import { addLog, ownAccount, ownCampaign, ownLead } from "@/lib/access";
 import { unknownPlaceholders } from "@/lib/salutation";
 import { peopleFromCsv } from "@/lib/csv";
-import { DEFAULT_ACCOUNT_LIMITS, DEFAULT_CAMPAIGN_SETTINGS, NEW_CAMPAIGN_TEXTS } from "@/lib/defaults";
+import { parseCompleadlyFile } from "@/lib/compleadly";
+import { importCompleadlyRecords } from "@/engine/compleadly-import";
+import { DEFAULT_ACCOUNT_LIMITS, DEFAULT_CAMPAIGN_SETTINGS } from "@/lib/defaults";
 import { addToBlocklist, handleAccountStatus, handleIncomingMessage } from "@/engine/events";
 import { normalizeProfileUrl, publicIdFromUrl } from "@/engine/profile";
-import { planManualRun } from "@/engine/run";
-import { unipileConfigured } from "@/engine/unipile";
+import { isBlocked, planManualRun } from "@/engine/run";
+import { guessGender } from "@/engine/gender";
+import { dryRun } from "@/engine/dryrun";
+import { setSetting } from "@/engine/settings";
 
 const { users, linkedinAccounts, campaigns, leads, blocklist, runs } = schema;
 
@@ -66,9 +70,17 @@ export async function resumeAccount(accountId: number) {
 
 /* ---------- Kampagnen ---------- */
 
+/** Aktivieren nur mit eigenen Texten für die eingeschalteten Nachrichten-Schritte */
+function campaignTextsMissing(c: { message1: string; message2: string; settings: { message1: { max: number }; message2: { max: number }; inmail?: { max: number } }; inmailText: string }): string | null {
+  if (c.settings.message1.max > 0 && !c.message1.trim()) return "Nachricht 1";
+  if (c.settings.message2.max > 0 && !c.message2.trim()) return "Nachricht 2";
+  if ((c.settings.inmail?.max ?? 0) > 0 && !c.inmailText.trim()) return "die InMail";
+  return null;
+}
+
 const campaignSchema = z.object({
   name: z.string().trim().min(1, "Name fehlt"),
-  searchUrl: z.string().trim().url("Such-URL ist keine gültige Adresse").or(z.literal("")),
+  searchUrls: z.array(z.string().url("Ein Suchlink ist keine gültige Adresse").refine((u) => /linkedin\.com\/search\/results\/people/i.test(u), "Suchlinks müssen aus der LinkedIn-Personensuche stammen (linkedin.com/search/results/people/…)")).max(20),
   weekdays: z.array(z.coerce.number().int().min(0).max(6)).min(1, "Mindestens ein Wochentag"),
   visitorInvitesMax: int(0, 50),
   visitFollowMin: int(0, 100), visitFollowMax: int(0, 100),
@@ -76,10 +88,13 @@ const campaignSchema = z.object({
   withdrawMax: int(0, 100), withdrawOlderThanDays: int(1, 90),
   message1Max: int(0, 50), message1MaxAge: int(1, 90),
   message2Max: int(0, 50), message2MinDays: int(1, 90),
+  likePostsMax: int(0, 50), followCompanyMax: int(0, 50), inmailMax: int(0, 50),
+  inmailSubject: z.string().trim().max(200).default(""),
+  inmailText: z.string().trim().max(8000).default(""),
   skipWithoutPhoto: z.boolean(),
   windowStart: time, windowEnd: time,
-  message1: z.string().trim().min(1, "Nachricht 1 fehlt"),
-  message2: z.string().trim().min(1, "Nachricht 2 fehlt"),
+  message1: z.string().trim().max(8000),
+  message2: z.string().trim().max(8000),
 });
 
 export async function saveCampaign(campaignId: number, _prev: FormState, formData: FormData): Promise<FormState> {
@@ -87,6 +102,7 @@ export async function saveCampaign(campaignId: number, _prev: FormState, formDat
   const campaign = await ownCampaign(user.id, campaignId);
   const parsed = campaignSchema.safeParse({
     ...Object.fromEntries(formData),
+    searchUrls: String(formData.get("searchUrls") ?? "").split(/\s+/).map((x) => x.trim()).filter(Boolean),
     weekdays: formData.getAll("weekdays"),
     skipWithoutPhoto: formData.get("skipWithoutPhoto") === "on",
   });
@@ -96,15 +112,16 @@ export async function saveCampaign(campaignId: number, _prev: FormState, formDat
     return { error: "„Von“ darf nicht größer sein als „bis“." };
   }
   if (v.windowStart >= v.windowEnd) return { error: "Das Zeitfenster muss vor dem Ende beginnen." };
-  const unknown = [...unknownPlaceholders(v.message1), ...unknownPlaceholders(v.message2)];
+  const unknown = [...unknownPlaceholders(v.message1), ...unknownPlaceholders(v.message2), ...unknownPlaceholders(v.inmailText), ...unknownPlaceholders(v.inmailSubject)];
   if (unknown.length) return { error: `Unbekannter Platzhalter: ${unknown.join(", ")}` };
 
-  const searchChanged = (v.searchUrl || null) !== campaign.searchUrl;
+  const urls = [...new Set(v.searchUrls)];
+  const searchChanged = urls.join("\n") !== campaign.searchUrls.join("\n");
   await db.update(campaigns).set({
     name: v.name,
-    searchUrl: v.searchUrl || null,
-    // Neue Suche: wieder von vorne beginnen
-    ...(searchChanged ? { searchCursor: null, searchExhaustedAt: null } : {}),
+    searchUrls: urls,
+    // Geänderte Suchlinks: wieder beim ersten beginnen
+    ...(searchChanged ? { searchIndex: 0, searchCursor: null, searchExhaustedAt: null } : {}),
     weekdays: [...new Set(v.weekdays)].sort(),
     message1: v.message1,
     message2: v.message2,
@@ -117,7 +134,12 @@ export async function saveCampaign(campaignId: number, _prev: FormState, formDat
       message2: { max: v.message2Max, minDaysAfterMessage1: v.message2MinDays },
       skipWithoutPhoto: v.skipWithoutPhoto,
       window: { start: v.windowStart, end: v.windowEnd },
+      likePosts: { max: v.likePostsMax },
+      followCompany: { max: v.followCompanyMax },
+      inmail: { max: v.inmailMax },
     },
+    inmailSubject: v.inmailSubject,
+    inmailText: v.inmailText,
   }).where(eq(campaigns.id, campaignId));
   await addLog({ accountId: campaign.accountId, campaignId, action: "Kampagne geändert", detail: v.name });
   revalidatePath("/kampagnen", "layout");
@@ -136,8 +158,9 @@ export async function createCampaign(accountId: number, formData: FormData) {
     weekdays: source?.weekdays ?? [1, 3, 5],
     active: false,
     settings: source?.settings ?? DEFAULT_CAMPAIGN_SETTINGS,
-    message1: source?.message1 ?? NEW_CAMPAIGN_TEXTS.message1,
-    message2: source?.message2 ?? NEW_CAMPAIGN_TEXTS.message2,
+    // Keine vorgebauten Texte: jede Kampagne bekommt ihre eigenen (auch beim Kopieren nur die Einstellungen)
+    message1: "",
+    message2: "",
   }).returning();
   await addLog({ accountId, campaignId: c.id, action: "Kampagne angelegt", detail: name });
   redirect(`/kampagnen/${c.id}`);
@@ -155,6 +178,10 @@ export async function deleteCampaign(campaignId: number) {
 export async function toggleCampaign(campaignId: number) {
   const user = await requireUser();
   const campaign = await ownCampaign(user.id, campaignId);
+  if (!campaign.active) {
+    const missing = campaignTextsMissing(campaign);
+    if (missing) redirect(`/kampagnen/${campaignId}?fehlt=${encodeURIComponent(missing)}`);
+  }
   await db.update(campaigns).set({ active: !campaign.active }).where(eq(campaigns.id, campaignId));
   if (campaign.active) {
     await db.update(runs).set({ status: "uebersprungen", error: "Kampagne gestoppt" })
@@ -179,6 +206,48 @@ export async function startRunNow(campaignId: number) {
   await planManualRun(account.id, campaign.id);
   await addLog({ accountId: account.id, campaignId, action: "Lauf von Hand gestartet", detail: campaign.name });
   redirect("/laeufe");
+}
+
+/** Leads per CSV in eine Kampagne laden (z. B. Export aus der LinkedIn-Suche oder einem anderen Tool) */
+export async function importLeads(campaignId: number, _prev: FormState, formData: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const campaign = await ownCampaign(user.id, campaignId);
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) return { error: "Bitte eine CSV-Datei wählen." };
+  if (file.size > 20 * 1024 * 1024) return { error: "Datei ist größer als 20 MB." };
+  const { people, skipped } = peopleFromCsv(await file.text());
+  if (!people.length) return { error: "Keine LinkedIn-Profiladressen in der Datei gefunden." };
+  let added = 0;
+  let blocked = 0;
+  let known = 0;
+  for (const p of people) {
+    const publicId = publicIdFromUrl(p.profileUrl);
+    const profileUrl = normalizeProfileUrl(p.profileUrl);
+    if (await isBlocked(campaign.accountId, { publicId, profileUrl })) {
+      blocked++;
+      continue;
+    }
+    const rows = await db.insert(leads).values({
+      accountId: campaign.accountId, campaignId, profileUrl, publicId,
+      firstName: p.firstName || "?", lastName: p.lastName, gender: guessGender(p.firstName),
+      company: p.company || null, headline: p.headline || null, source: "import", status: "neu",
+    }).onConflictDoNothing().returning({ id: leads.id });
+    if (rows.length) added++;
+    else known++;
+  }
+  await addLog({ accountId: campaign.accountId, campaignId, action: "Leads importiert", detail: `${added} neu, ${known} schon bekannt, ${blocked} gesperrt, ${skipped} ohne Profil` });
+  if (campaign.searchExhaustedAt && added) await db.update(campaigns).set({ searchExhaustedAt: null }).where(eq(campaigns.id, campaignId));
+  revalidatePath("/", "layout");
+  return { ok: `${added} neue Leads. ${known} waren schon bekannt, ${blocked} stehen auf der Sperrliste, ${skipped} Zeilen ohne Profiladresse.` };
+}
+
+/** Probelauf: zeigt, was ein Lauf jetzt tun würde. Sendet nichts, ändert nichts. */
+export async function dryRunCampaign(campaignId: number) {
+  const user = await requireUser();
+  const campaign = await ownCampaign(user.id, campaignId);
+  const account = await ownAccount(user.id, campaign.accountId);
+  const run = await dryRun(account, campaignId);
+  redirect(`/laeufe/${run.id}`);
 }
 
 /* ---------- Konto-Einstellungen ---------- */
@@ -241,22 +310,33 @@ export async function importCompleadly(accountId: number, _prev: FormState, form
   const user = await requireUser();
   await ownAccount(user.id, accountId);
   const file = formData.get("file");
-  if (!(file instanceof File) || file.size === 0) return { error: "Bitte eine CSV-Datei wählen." };
-  if (file.size > 20 * 1024 * 1024) return { error: "Datei ist größer als 20 MB." };
-  const { people, skipped } = peopleFromCsv(await file.text());
-  if (!people.length) return { error: "Keine LinkedIn-Profiladressen in der Datei gefunden." };
-  let added = 0;
-  for (let i = 0; i < people.length; i += 500) {
-    const chunk = people.slice(i, i + 500).map((p) => ({
-      accountId, profileUrl: normalizeProfileUrl(p.profileUrl), publicId: publicIdFromUrl(p.profileUrl),
-      name: `${p.firstName} ${p.lastName}`.trim() || null, reason: "Bereits über CompLeadly kontaktiert",
-    }));
-    const rows = await db.insert(blocklist).values(chunk).onConflictDoNothing().returning({ id: blocklist.id });
-    added += rows.length;
+  if (!(file instanceof File) || file.size === 0) return { error: "Bitte eine Datei wählen (CSV oder JSON)." };
+  if (file.size > 30 * 1024 * 1024) return { error: "Datei ist größer als 30 MB." };
+  let parsed;
+  try {
+    parsed = parseCompleadlyFile(await file.text());
+  } catch {
+    return { error: "Datei konnte nicht gelesen werden. Erwartet wird ein CSV- oder JSON-Export." };
   }
-  await addLog({ accountId, action: "CompLeadly-Import", detail: `${added} neu auf der Sperrliste, ${people.length - added} schon vorhanden, ${skipped} Zeilen ohne Profil` });
-  revalidatePath("/sperrliste");
-  return { ok: `${added} Personen gesperrt (${people.length - added} waren schon drauf, ${skipped} Zeilen ohne Profiladresse).` };
+  const { records, skipped } = parsed;
+  if (!records.length) return { error: "Keine LinkedIn-Profiladressen in der Datei gefunden." };
+  const rawCampaign = Number(formData.get("campaignId") ?? 0);
+  let campaignId: number | null = null;
+  if (rawCampaign > 0) {
+    const c = await ownCampaign(user.id, rawCampaign);
+    if (c.accountId !== accountId) return { error: "Kampagne gehört zu einem anderen Konto." };
+    campaignId = c.id;
+  }
+  const continueSequences = formData.get("continue") === "on";
+  const r = await importCompleadlyRecords(accountId, records, { campaignId, continueSequences });
+  await addLog({
+    accountId, action: "CompLeadly-Import",
+    detail: `${r.imported} übernommen (${r.continued} laufen weiter), ${r.blocked} neu gesperrt, ${r.known} schon bekannt, ${r.messages} Nachrichten, ${skipped} Zeilen ohne Profil`,
+  });
+  revalidatePath("/", "layout");
+  return {
+    ok: `${r.imported} Personen übernommen, davon ${r.continued} laufen im neuen Tool weiter. ${r.blocked} neu auf der Sperrliste, ${r.known} waren schon bekannt, ${r.messages} Nachrichten im Verlauf${skipped ? `, ${skipped} Zeilen ohne Profiladresse` : ""}.`,
+  };
 }
 
 export async function changePassword(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -266,8 +346,10 @@ export async function changePassword(_prev: FormState, formData: FormData): Prom
   if (next.length < 10) return { error: "Das neue Passwort braucht mindestens 10 Zeichen." };
   const [row] = await db.select().from(users).where(eq(users.id, user.id));
   if (!(await bcrypt.compare(current, row.passwordHash))) return { error: "Aktuelles Passwort stimmt nicht." };
-  await db.update(users).set({ passwordHash: await bcrypt.hash(next, 12) }).where(eq(users.id, user.id));
-  return { ok: "Passwort geändert." };
+  await db.update(users).set({ passwordHash: await bcrypt.hash(next, 12), sessionVersion: sql`${users.sessionVersion} + 1` }).where(eq(users.id, user.id));
+  // Andere Geräte abmelden, dieses Gerät angemeldet lassen
+  await createSession(user.id);
+  return { ok: "Passwort geändert. Andere Geräte wurden abgemeldet." };
 }
 
 /* ---------- Leads und Antworten ---------- */
@@ -318,6 +400,26 @@ export async function blockLead(leadId: number, formData: FormData) {
   revalidatePath("/", "layout");
 }
 
+/**
+ * DSGVO-Löschung: entfernt alle Daten zur Person (Lead, Verlauf, Namen im Protokoll).
+ * Übrig bleibt nur ein Sperrlisten-Eintrag ohne Namen, damit sie nie wieder angeschrieben wird.
+ */
+export async function deleteLeadData(leadId: number) {
+  const user = await requireUser();
+  const lead = await ownLead(user.id, leadId);
+  await db.transaction(async (tx) => {
+    await tx.insert(blocklist).values({
+      accountId: lead.accountId, profileUrl: lead.profileUrl, publicId: lead.publicId, providerId: lead.providerId,
+      name: null, reason: "Daten auf Wunsch gelöscht (DSGVO)",
+    }).onConflictDoUpdate({ target: [blocklist.accountId, blocklist.profileUrl], set: { name: null, reason: "Daten auf Wunsch gelöscht (DSGVO)" } });
+    await tx.update(schema.logEntries).set({ detail: "(Personendaten gelöscht)", leadId: null }).where(eq(schema.logEntries.leadId, leadId));
+    await tx.delete(leads).where(eq(leads.id, leadId));
+  });
+  await addLog({ accountId: lead.accountId, action: "Personendaten gelöscht", detail: "auf Wunsch (DSGVO), Sperrlisten-Eintrag bleibt" });
+  revalidatePath("/", "layout");
+  redirect("/leads");
+}
+
 /* ---------- Sperrliste ---------- */
 
 const blockSchema = z.object({
@@ -353,6 +455,20 @@ export async function removeBlock(id: number) {
 }
 
 /* ---------- Verwaltung (nur Admin) ---------- */
+
+/** Not-Aus: stoppt sofort alle Konten aller Nutzer (laufende Läufe brechen bei der nächsten Aktion ab) */
+export async function setKillSwitch(active: boolean) {
+  const admin = await requireAdmin();
+  await setSetting("notaus", { active, by: admin.name, at: new Date().toISOString() });
+  if (active) {
+    await db.update(runs).set({ status: "uebersprungen", error: "Not-Aus" }).where(eq(runs.status, "geplant"));
+  }
+  const accounts = await db.select({ id: linkedinAccounts.id }).from(linkedinAccounts);
+  for (const a of accounts) {
+    await addLog({ accountId: a.id, level: "warnung", action: active ? "Not-Aus" : "Not-Aus aufgehoben", detail: `durch ${admin.name}` });
+  }
+  revalidatePath("/", "layout");
+}
 
 const newUserSchema = z.object({
   name: z.string().trim().min(1, "Name fehlt"),
@@ -391,10 +507,15 @@ export async function resetPassword(userId: number, _prev: FormState, formData: 
   await requireAdmin();
   const pw = String(formData.get("password") ?? "");
   if (pw.length < 10) return { error: "Mindestens 10 Zeichen." };
-  await db.update(users).set({ passwordHash: await bcrypt.hash(pw, 12) }).where(eq(users.id, userId));
-  return { ok: "Passwort gesetzt." };
+  await db.update(users).set({ passwordHash: await bcrypt.hash(pw, 12), sessionVersion: sql`${users.sessionVersion} + 1` }).where(eq(users.id, userId));
+  return { ok: "Passwort gesetzt, alte Anmeldungen sind ungültig." };
 }
 
-export async function unipileReady() {
-  return unipileConfigured();
+export async function saveLegal(kind: "impressum" | "datenschutz", _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireAdmin();
+  const text = String(formData.get("text") ?? "").trim();
+  if (!text) return { error: "Text fehlt." };
+  await setSetting(kind, text);
+  revalidatePath(`/${kind}`);
+  return { ok: "Gespeichert." };
 }

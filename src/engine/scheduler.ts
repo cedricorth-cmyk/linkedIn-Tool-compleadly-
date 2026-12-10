@@ -15,6 +15,7 @@ import { providerFor } from "./providers";
 import { hashString, randInt, seededRng, type Rng } from "./rng";
 import { executeRun, type RunDeps } from "./run";
 import { berlinDay, berlinParts, berlinTime, berlinWeekday } from "./time";
+import { killSwitch, setSetting } from "./settings";
 
 const { linkedinAccounts, campaigns, runs } = schema;
 
@@ -56,6 +57,9 @@ export async function planDay(account: LinkedinAccount, now: Date) {
 
 export async function tick(deps: TickDeps) {
   const now = deps.now();
+  await setSetting("worker_heartbeat", now.toISOString());
+  // Not-Aus: nichts planen, nichts starten
+  if (await killSwitch()) return;
 
   // Abgelaufene Pausen beenden
   const resumed = await db.update(linkedinAccounts).set({ paused: false, pausedUntil: null, pauseReason: null })

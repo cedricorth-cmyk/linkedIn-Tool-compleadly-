@@ -76,6 +76,10 @@ function toProfile(u: Json): Profile {
     profileUrl: profileUrlFor(publicId ?? providerId),
     hasPhoto: !!(str(u.profile_picture_url) ?? str(u.profile_picture_url_large)),
     isRelation: u.is_relationship === true || u.network_distance === "FIRST_DEGREE" || u.network_distance === "DISTANCE_1",
+    // PRÜFEN im Test: Feldname der Firmen-ID in der Berufserfahrung
+    // PRÜFEN im Test: Feldname für „Offenes Profil“
+    openProfile: u.is_open_profile === true || u.open_profile === true,
+    companyProviderId: str(((u.work_experience as Json[] | undefined)?.[0] ?? {}).company_id) ?? null,
     invitationPending: (invitation?.type === "SENT" && invitation?.status === "PENDING") || u.pending_invitation === true,
   };
 }
@@ -122,6 +126,24 @@ export class UnipileProvider implements LinkedInProvider {
   async follow(): Promise<void> {
     // PRÜFEN: Unipile dokumentiert keinen eigenen Endpunkt zum Folgen (12/2026)
     throw new ProviderError("not_supported", "Folgen ist über Unipile nicht verfügbar");
+  }
+
+  async likeLatestPost(providerId: string): Promise<boolean> {
+    const data = await call("GET", `/api/v1/users/${encodeURIComponent(providerId)}/posts`, { query: { account_id: this.accountId, limit: 5 } });
+    const maxAge = Date.now() - 60 * 86400_000;
+    const post = ((data.items ?? []) as Json[]).find((p) => {
+      if (!str(p.social_id) || p.is_repost === true || p.reposted === true) return false;
+      const at = toDate(p.parsed_datetime ?? p.date);
+      return !at || at.getTime() >= maxAge;
+    });
+    if (!post) return false;
+    await call("POST", "/api/v1/posts/reaction", { json: { account_id: this.accountId, post_id: String(post.social_id), reaction_type: "like" } });
+    return true;
+  }
+
+  async followCompany(): Promise<void> {
+    // Unipile bietet (12/2026) keinen Endpunkt zum Folgen einer Unternehmensseite
+    throw new ProviderError("not_supported", "Unternehmensseiten folgen ist über Unipile nicht verfügbar");
   }
 
   async invite(providerId: string) {
@@ -190,6 +212,19 @@ export class UnipileProvider implements LinkedInProvider {
     }
     form.set("account_id", this.accountId);
     form.append("attendees_ids", providerId);
+    const data = await call("POST", "/api/v1/chats", { form });
+    return { chatId: String(data.chat_id ?? ""), messageId: String(data.message_id ?? "") };
+  }
+
+  async sendInMail(providerId: string, subject: string, text: string) {
+    // Laut Unipile-Doku: neuer Chat mit linkedin[inmail]=true; braucht LinkedIn Premium
+    const form = new FormData();
+    form.set("account_id", this.accountId);
+    form.append("attendees_ids", providerId);
+    form.set("text", text);
+    if (subject) form.set("subject", subject); // PRÜFEN im Test: Betreff-Feld
+    form.set("linkedin[api]", "classic");
+    form.set("linkedin[inmail]", "true");
     const data = await call("POST", "/api/v1/chats", { form });
     return { chatId: String(data.chat_id ?? ""), messageId: String(data.message_id ?? "") };
   }

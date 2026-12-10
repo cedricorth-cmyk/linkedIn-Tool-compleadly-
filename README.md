@@ -56,9 +56,9 @@ Nach einer Änderung an `src/db/schema.ts`: `npm run db:generate`, dann `npm run
 
 ## Server
 
-`docker compose up -d --build` startet Datenbank, Worker, Web-App und Caddy (HTTPS). Werte in `.env` auf dem Server (siehe `.env.example`). Der Worker führt beim Start die Migrationen aus.
+Schritt für Schritt: [DEPLOY.md](DEPLOY.md). `docker compose up -d --build` startet Datenbank, Worker, Web-App, Caddy (HTTPS) und die tägliche Datensicherung. Werte in `.env` auf dem Server (siehe `.env.example`). Der Worker führt beim Start die Migrationen aus.
 
-Für Unipile (Etappe 3) einmalig: `npm run unipile:webhooks` legt die Webhooks an.
+Für Unipile einmalig: `npm run unipile:webhooks` legt die Webhooks an.
 
 ## Ordner
 

@@ -8,7 +8,8 @@ import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { sql } from "drizzle-orm";
 import { db, schema } from "../src/db";
-import { DEFAULT_ACCOUNT_LIMITS, DEFAULT_CAMPAIGN_SETTINGS, TEMPLATES } from "../src/lib/defaults";
+import { DEFAULT_ACCOUNT_LIMITS, DEFAULT_CAMPAIGN_SETTINGS } from "../src/lib/defaults";
+import { SAMPLE_CAMPAIGNS as TEMPLATES } from "./sample-data";
 import { renderMessage } from "../src/lib/salutation";
 
 const { users, linkedinAccounts, campaigns, leads, messages, logEntries, blocklist } = schema;
@@ -36,7 +37,7 @@ const REPLIES = [
 ];
 
 async function main() {
-  await db.execute(sql`TRUNCATE ${schema.runs}, ${schema.webhookEvents}, ${messages}, ${logEntries}, ${blocklist}, ${leads}, ${campaigns}, ${linkedinAccounts}, ${users} RESTART IDENTITY CASCADE`);
+  await db.execute(sql`TRUNCATE ${schema.runs}, ${schema.webhookEvents}, ${schema.appSettings}, ${messages}, ${logEntries}, ${blocklist}, ${leads}, ${campaigns}, ${linkedinAccounts}, ${users} RESTART IDENTITY CASCADE`);
 
   const email = (process.env.SEED_EMAIL ?? "test@example.com").toLowerCase();
   const password = process.env.SEED_PASSWORD ?? randomBytes(9).toString("base64url");
@@ -50,8 +51,8 @@ async function main() {
   const [otherAcc] = await db.insert(linkedinAccounts).values({ userId: other.id, name: "Testkollege", senderName: "Erika Beispiel", limits: DEFAULT_ACCOUNT_LIMITS }).returning();
 
   const camps = await db.insert(campaigns).values([
-    { accountId: acc.id, ...TEMPLATES.maschinenbau, weekdays: [...TEMPLATES.maschinenbau.weekdays], settings: DEFAULT_CAMPAIGN_SETTINGS, searchUrl: "https://www.linkedin.com/search/results/people/?keywords=maschinenbau%20gesch%C3%A4ftsf%C3%BChrer" },
-    { accountId: acc.id, ...TEMPLATES.grosshandel, weekdays: [...TEMPLATES.grosshandel.weekdays], settings: DEFAULT_CAMPAIGN_SETTINGS, searchUrl: "https://www.linkedin.com/search/results/people/?keywords=gro%C3%9Fhandel%20gesch%C3%A4ftsf%C3%BChrer" },
+    { accountId: acc.id, ...TEMPLATES.maschinenbau, weekdays: [...TEMPLATES.maschinenbau.weekdays], settings: DEFAULT_CAMPAIGN_SETTINGS, searchUrls: ["https://www.linkedin.com/search/results/people/?keywords=maschinenbau%20gesch%C3%A4ftsf%C3%BChrer"] },
+    { accountId: acc.id, ...TEMPLATES.grosshandel, weekdays: [...TEMPLATES.grosshandel.weekdays], settings: DEFAULT_CAMPAIGN_SETTINGS, searchUrls: ["https://www.linkedin.com/search/results/people/?keywords=gro%C3%9Fhandel%20gesch%C3%A4ftsf%C3%BChrer"] },
     { accountId: otherAcc.id, ...TEMPLATES.maschinenbau, name: "Kampagne Kollege", weekdays: [1, 3, 5], settings: DEFAULT_CAMPAIGN_SETTINGS },
   ]).returning();
 

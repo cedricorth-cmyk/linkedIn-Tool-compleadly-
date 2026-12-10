@@ -9,6 +9,7 @@ const STATUS_COLOR: Record<string, string> = {
   nachricht1: "bg-violet-100 text-violet-800",
   nachricht2: "bg-violet-200 text-violet-900",
   geantwortet: "bg-emerald-100 text-emerald-800",
+  inmail: "bg-indigo-100 text-indigo-800",
   gesperrt: "bg-red-100 text-red-800",
 };
 

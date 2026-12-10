@@ -11,18 +11,19 @@
  * Zwischen allen Aktionen liegen zufällige Pausen. Vor jeder Aktion wird geprüft,
  * ob das Konto pausiert wurde oder das Zeitfenster vorbei ist.
  */
-import { and, asc, eq, gte, isNull, lte, or, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, or, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Campaign, Lead, LinkedinAccount } from "@/db/schema";
 import { renderMessage } from "@/lib/salutation";
 import { autoPause, handleIncomingMessage, syncRelations } from "./events";
 import { guessGender } from "./gender";
 import { delaySeconds, pickCount, remainingBudget, type DailyBudget } from "./limits";
-import { log, usedSince } from "./log";
+import { countKindSince, log, usedSince } from "./log";
 import { profileUrlFor } from "./profile";
 import { ProviderError, type LinkedInProvider, type Profile } from "./provider";
 import type { Rng } from "./rng";
 import { berlinDay, berlinTime, startOfBerlinDay } from "./time";
+import { killSwitch } from "./settings";
 
 const { leads, runs, linkedinAccounts, campaigns, messages, blocklist } = schema;
 
@@ -63,7 +64,7 @@ export async function executeRun(runId: number, deps: RunDeps): Promise<RunResul
   const [campaign] = await db.select().from(campaigns).where(eq(campaigns.id, run.campaignId));
   const summary: Record<string, number> = {
     profilbesucherEingeladen: 0, besucht: 0, gefolgt: 0, eingeladen: 0, zurueckgezogen: 0,
-    nachricht1: 0, nachricht2: 0, uebersprungen: 0, neueVernetzungen: 0,
+    nachricht1: 0, nachricht2: 0, uebersprungen: 0, neueVernetzungen: 0, geliked: 0, firmenGefolgt: 0, inmails: 0,
   };
 
   const finish = async (status: RunResult["status"], reason?: string) => {
@@ -79,6 +80,7 @@ export async function executeRun(runId: number, deps: RunDeps): Promise<RunResul
 
   if (!account || !campaign) return finish("uebersprungen", "Konto oder Kampagne fehlt");
   if (account.paused) return finish("uebersprungen", "Konto pausiert");
+  if (await killSwitch()) return finish("uebersprungen", "Not-Aus aktiv");
   if (!campaign.active) return finish("uebersprungen", "Kampagne gestoppt");
 
   await log({ accountId: account.id, campaignId: campaign.id, action: "Lauf gestartet", detail: `${campaign.name}${provider.live ? "" : " (Simulation)"}` });
@@ -88,7 +90,7 @@ export async function executeRun(runId: number, deps: RunDeps): Promise<RunResul
   const caps: DailyBudget = {
     invites: s.visitorInvites.max + s.invites.max,
     visits: s.visitFollow.max,
-    messages: s.message1.max + s.message2.max,
+    messages: s.message1.max + s.message2.max + (s.inmail?.max ?? 0),
   };
   const budget = remainingBudget(account.limits, account.rampStartedAt, now(), caps, await usedSince(account.id, startOfBerlinDay(now())));
 
@@ -97,12 +99,15 @@ export async function executeRun(runId: number, deps: RunDeps): Promise<RunResul
   try {
     await stepVisitors(ctx);
     await stepVisitAndFollow(ctx);
+    await stepInMail(ctx);
     await stepInvite(ctx);
     await stepWithdraw(ctx);
     await checkpoint(ctx, false);
     summary.neueVernetzungen += await guarded(ctx, () => syncRelations(account, provider, now(), rng));
     await stepMessage1(ctx);
     await stepMessage2(ctx);
+    await stepLikePosts(ctx);
+    await stepFollowCompany(ctx);
   } catch (e) {
     if (e instanceof StopRun) return finish("abgebrochen", e.message);
     const msg = (e as Error).message;
@@ -115,7 +120,7 @@ export async function executeRun(runId: number, deps: RunDeps): Promise<RunResul
 const LABEL: Record<string, string> = {
   profilbesucherEingeladen: "Profilbesucher eingeladen", besucht: "besucht", gefolgt: "gefolgt", eingeladen: "eingeladen",
   zurueckgezogen: "zurückgezogen", nachricht1: "Nachricht 1", nachricht2: "Nachricht 2", uebersprungen: "übersprungen",
-  neueVernetzungen: "neue Vernetzungen",
+  neueVernetzungen: "neue Vernetzungen", geliked: "Beiträge geliked", firmenGefolgt: "Unternehmensseiten gefolgt", inmails: "InMails",
 };
 
 type Ctx = {
@@ -134,6 +139,7 @@ type Ctx = {
 async function checkpoint(ctx: Ctx, wait = true) {
   const [acc] = await db.select({ paused: linkedinAccounts.paused }).from(linkedinAccounts).where(eq(linkedinAccounts.id, ctx.account.id));
   if (stopRequested) throw new StopRun("Worker wird neu gestartet");
+  if (await killSwitch()) throw new StopRun("Not-Aus aktiv");
   if (acc?.paused) throw new StopRun("Konto wurde pausiert");
   if (!ctx.run.manual && ctx.deps.now() > ctx.windowEnd) throw new StopRun("Zeitfenster vorbei");
   if (wait) await ctx.deps.sleep(delaySeconds(ctx.deps.rng, ctx.account.limits) * 1000 * ctx.deps.delayFactor);
@@ -254,6 +260,11 @@ async function stepVisitAndFollow(ctx: Ctx) {
   const n = pickCount(ctx.deps.rng, s.visitFollow.min, s.visitFollow.max, ctx.budget.visits);
   if (n <= 0) return;
   await fillFromSearch(ctx, n);
+  const [{ open }] = await db.select({ open: sql<number>`count(*)::int` }).from(leads)
+    .where(and(eq(leads.campaignId, ctx.campaign.id), eq(leads.status, "neu"), isNull(leads.skipReason)));
+  if (open === 0 && ctx.campaign.searchUrls.length === 0) {
+    await note(ctx, "nosearch", `Kampagne ${ctx.campaign.name}: keine Suchlinks und keine importierten Leads`);
+  }
 
   const candidates = await db.select().from(leads).where(and(
     eq(leads.campaignId, ctx.campaign.id), eq(leads.status, "neu"), isNull(leads.skipReason),
@@ -283,8 +294,9 @@ async function stepVisitAndFollow(ctx: Ctx) {
       : s.skipWithoutPhoto && !p.hasPhoto ? "kein Foto" : null;
     await db.update(leads).set({
       status: p.isRelation ? "vernetzt" : p.invitationPending ? "eingeladen" : "besucht",
-      visitedAt: at, hasPhoto: p.hasPhoto, providerId: p.providerId || lead.providerId, publicId: p.publicId ?? lead.publicId,
+      visitedAt: at, hasPhoto: p.hasPhoto, openProfile: p.openProfile ?? lead.openProfile, providerId: p.providerId || lead.providerId, publicId: p.publicId ?? lead.publicId,
       headline: p.headline ?? lead.headline, skipReason,
+      company: lead.company ?? p.company ?? null, companyProviderId: p.companyProviderId ?? lead.companyProviderId,
     }).where(eq(leads.id, lead.id));
     await log({ accountId: ctx.account.id, campaignId: ctx.campaign.id, leadId: lead.id, kind: "besuch", action: "Profil besucht", detail: `${lead.firstName} ${lead.lastName}${skipReason ? ` (${skipReason})` : ""}` });
     ctx.budget.visits--;
@@ -306,29 +318,37 @@ async function stepVisitAndFollow(ctx: Ctx) {
   }
 }
 
-/** Holt neue Personen aus der Zielgruppen-Suche, bis genug unbesuchte da sind (höchstens 3 Seiten je Lauf) */
+/**
+ * Holt neue Personen aus den Suchlinks der Kampagne, bis genug unbesuchte da sind
+ * (höchstens 3 Seiten je Lauf). Ist ein Suchlink durch, geht es mit dem nächsten weiter.
+ */
 async function fillFromSearch(ctx: Ctx, needed: number) {
-  if (!ctx.campaign.searchUrl) return note(ctx, "nosearch", `Kampagne ${ctx.campaign.name}: keine Such-URL hinterlegt`);
-  let cursor = ctx.campaign.searchCursor;
+  const c = ctx.campaign;
+  if (c.searchUrls.length === 0) return;
   for (let page = 0; page < 3; page++) {
     const open = await db.select({ id: leads.id }).from(leads)
-      .where(and(eq(leads.campaignId, ctx.campaign.id), eq(leads.status, "neu"), isNull(leads.skipReason))).limit(needed);
+      .where(and(eq(leads.campaignId, c.id), eq(leads.status, "neu"), isNull(leads.skipReason))).limit(needed);
     if (open.length >= needed) return;
-    if (ctx.campaign.searchExhaustedAt) return note(ctx, "exhausted", `Zielgruppe ${ctx.campaign.name} ist ausgeschöpft. Bitte neue Such-URL eintragen.`);
+    if (c.searchExhaustedAt || c.searchIndex >= c.searchUrls.length) {
+      return note(ctx, "exhausted", `Zielgruppe ${c.name} ist ausgeschöpft. Bitte neue Suchlinks eintragen oder Leads importieren.`);
+    }
     await checkpoint(ctx);
-    const res = await guarded(ctx, () => ctx.deps.provider.search(ctx.campaign.searchUrl!, cursor));
+    const url = c.searchUrls[c.searchIndex];
+    const res = await guarded(ctx, () => ctx.deps.provider.search(url, c.searchCursor));
     for (const p of res.profiles) {
       if (await isBlocked(ctx.account.id, p)) continue;
       await upsertLead(ctx, p, "zielgruppe");
     }
-    cursor = res.cursor;
-    const exhausted = !res.cursor || res.profiles.length === 0;
-    await db.update(campaigns).set({ searchCursor: cursor, searchExhaustedAt: exhausted ? ctx.deps.now() : null }).where(eq(campaigns.id, ctx.campaign.id));
-    ctx.campaign.searchCursor = cursor;
-    if (exhausted) {
-      ctx.campaign.searchExhaustedAt = ctx.deps.now();
-      return note(ctx, "exhausted", `Zielgruppe ${ctx.campaign.name} ist ausgeschöpft. Bitte neue Such-URL eintragen.`);
+    const done = !res.cursor || res.profiles.length === 0;
+    if (done) {
+      c.searchIndex += 1;
+      c.searchCursor = null;
+      if (c.searchIndex >= c.searchUrls.length) c.searchExhaustedAt = ctx.deps.now();
+    } else {
+      c.searchCursor = res.cursor;
     }
+    await db.update(campaigns).set({ searchIndex: c.searchIndex, searchCursor: c.searchCursor, searchExhaustedAt: c.searchExhaustedAt })
+      .where(eq(campaigns.id, c.id));
   }
 }
 
@@ -355,6 +375,51 @@ async function stepInvite(ctx: Ctx) {
       done++;
       ctx.summary.eingeladen++;
     }
+  }
+}
+
+/* ---------- InMail an offene Profile (statt Einladung) ---------- */
+async function stepInMail(ctx: Ctx) {
+  const max = ctx.campaign.settings.inmail?.max ?? 0;
+  const n = Math.min(max, ctx.budget.messages);
+  if (n <= 0) return;
+  if (!ctx.campaign.inmailText.trim()) return note(ctx, "inmailtext", "InMail hat keinen Text, Schritt übersprungen");
+  const visitedBefore = new Date(ctx.deps.now().getTime() - 2 * 3600_000);
+  const candidates = await db.select().from(leads).where(and(
+    eq(leads.campaignId, ctx.campaign.id), eq(leads.status, "besucht"), eq(leads.openProfile, true), isNull(leads.skipReason),
+    isNull(leads.inmailAt), isNotNull(leads.providerId), lte(leads.visitedAt, visitedBefore),
+  )).orderBy(asc(leads.visitedAt)).limit(n * 2);
+  let done = 0;
+  for (const c of candidates) {
+    if (done >= n || ctx.budget.messages <= 0) break;
+    const lead = await stillEligible(ctx, c.id, "besucht");
+    if (!lead) continue;
+    if (ctx.campaign.settings.skipWithoutPhoto && !lead.hasPhoto) continue;
+    await checkpoint(ctx);
+    if (!(await stillEligible(ctx, lead.id, "besucht"))) continue;
+    const body = renderMessage(ctx.campaign.inmailText, lead, ctx.account.senderName);
+    const subject = renderMessage(ctx.campaign.inmailSubject, lead, ctx.account.senderName);
+    const [reserved] = await db.insert(messages).values({ leadId: lead.id, direction: "raus", kind: "inmail", body, sentAt: ctx.deps.now() })
+      .onConflictDoNothing().returning();
+    if (!reserved) continue;
+    let res;
+    try {
+      res = await guarded(ctx, () => ctx.deps.provider.sendInMail(lead.providerId!, subject, body));
+    } catch (e) {
+      await db.delete(messages).where(eq(messages.id, reserved.id));
+      // Kein Premium oder keine InMail-Credits: Schritt für diesen Lauf beenden
+      if (e instanceof ProviderError && (e.code === "not_supported" || e.code === "other")) {
+        return note(ctx, "inmail", `InMail nicht möglich: ${e.message}`);
+      }
+      throw e;
+    }
+    const at = ctx.deps.now();
+    await db.update(messages).set({ externalId: res.messageId || null, sentAt: at }).where(eq(messages.id, reserved.id));
+    await db.update(leads).set({ status: "inmail", inmailAt: at, chatId: res.chatId || lead.chatId }).where(eq(leads.id, lead.id));
+    await log({ accountId: ctx.account.id, campaignId: ctx.campaign.id, leadId: lead.id, kind: "nachricht", action: "InMail gesendet", detail: `${lead.firstName} ${lead.lastName}` });
+    ctx.budget.messages--;
+    ctx.summary.inmails++;
+    done++;
   }
 }
 
@@ -412,11 +477,29 @@ async function sendOnce(ctx: Ctx, lead: Lead, kind: "nachricht1" | "nachricht2",
   }
 }
 
+/** Importierte Personen (z. B. aus CompLeadly) haben noch keine interne LinkedIn-ID: einmal nachschlagen */
+async function ensureProviderId(ctx: Ctx, lead: Lead): Promise<Lead | null> {
+  if (lead.providerId) return lead;
+  if (!lead.publicId) return null;
+  try {
+    const p = await guarded(ctx, () => ctx.deps.provider.visit(lead.publicId!));
+    const [updated] = await db.update(leads).set({ providerId: p.providerId }).where(eq(leads.id, lead.id)).returning();
+    return updated;
+  } catch (e) {
+    if (e instanceof ProviderError && !e.pausesAccount) {
+      await db.update(leads).set({ skipReason: "Profil nicht gefunden" }).where(eq(leads.id, lead.id));
+      return null;
+    }
+    throw e;
+  }
+}
+
 /* ---------- 5. Nachricht 1 ---------- */
 async function stepMessage1(ctx: Ctx) {
   const s = ctx.campaign.settings.message1;
   const n = Math.min(s.max, ctx.budget.messages);
   if (n <= 0) return;
+  if (!ctx.campaign.message1.trim()) return note(ctx, "m1text", "Nachricht 1 hat keinen Text, Schritt übersprungen");
   const since = new Date(ctx.deps.now().getTime() - s.maxConnectionAgeDays * 86400_000);
   const candidates = await db.select().from(leads).where(and(
     eq(leads.campaignId, ctx.campaign.id), eq(leads.status, "vernetzt"), isNull(leads.skipReason),
@@ -425,7 +508,8 @@ async function stepMessage1(ctx: Ctx) {
   let done = 0;
   for (const c of candidates) {
     if (done >= n || ctx.budget.messages <= 0) break;
-    const lead = await stillEligible(ctx, c.id, "vernetzt");
+    const fresh = await stillEligible(ctx, c.id, "vernetzt");
+    const lead = fresh ? await ensureProviderId(ctx, fresh) : null;
     if (!lead?.providerId) continue;
     // Nur wenn noch kein Nachrichtenverlauf besteht
     if (await guarded(ctx, () => ctx.deps.provider.hasConversation(lead.providerId!))) {
@@ -447,6 +531,7 @@ async function stepMessage2(ctx: Ctx) {
   const s = ctx.campaign.settings.message2;
   const n = Math.min(s.max, ctx.budget.messages);
   if (n <= 0) return;
+  if (!ctx.campaign.message2.trim()) return note(ctx, "m2text", "Nachricht 2 hat keinen Text, Schritt übersprungen");
   const before = new Date(ctx.deps.now().getTime() - s.minDaysAfterMessage1 * 86400_000);
   const candidates = await db.select().from(leads).where(and(
     eq(leads.campaignId, ctx.campaign.id), eq(leads.status, "nachricht1"), isNull(leads.skipReason),
@@ -455,7 +540,8 @@ async function stepMessage2(ctx: Ctx) {
   let done = 0;
   for (const c of candidates) {
     if (done >= n || ctx.budget.messages <= 0) break;
-    const lead = await stillEligible(ctx, c.id, "nachricht1");
+    const fresh = await stillEligible(ctx, c.id, "nachricht1");
+    const lead = fresh ? await ensureProviderId(ctx, fresh) : null;
     if (!lead?.providerId || !lead.message1At) continue;
     // Sicherheitsabfrage direkt bei LinkedIn, falls ein Webhook verloren ging
     if (await guarded(ctx, () => ctx.deps.provider.repliedSince(lead.providerId!, lead.chatId, lead.message1At!))) {
@@ -471,6 +557,75 @@ async function stepMessage2(ctx: Ctx) {
       done++;
       ctx.summary.nachricht2++;
     }
+  }
+}
+
+/* ---------- Version 2: Beiträge liken ---------- */
+async function stepLikePosts(ctx: Ctx) {
+  const max = ctx.campaign.settings.likePosts?.max ?? 0;
+  if (max <= 0) return;
+  const n = Math.max(0, max - (await countKindSince(ctx.account.id, "like", startOfBerlinDay(ctx.deps.now()))));
+  const candidates = await db.select().from(leads).where(and(
+    eq(leads.campaignId, ctx.campaign.id), inArray(leads.status, ["vernetzt", "nachricht1", "nachricht2"]),
+    isNull(leads.likedAt), isNull(leads.repliedAt), isNotNull(leads.providerId),
+  )).orderBy(desc(leads.connectedAt)).limit(n * 2);
+  let done = 0;
+  for (const lead of candidates) {
+    if (done >= n) break;
+    if (await isBlocked(ctx.account.id, lead)) continue;
+    await checkpoint(ctx);
+    let liked: boolean;
+    try {
+      liked = await guarded(ctx, () => ctx.deps.provider.likeLatestPost(lead.providerId!));
+    } catch (e) {
+      if (e instanceof ProviderError && e.code === "not_supported") return note(ctx, "like", "Liken ist über die Schnittstelle nicht verfügbar");
+      if (e instanceof ProviderError && e.code === "not_found") liked = false;
+      else throw e;
+    }
+    // likedAt auch ohne Beitrag setzen, damit die Person nicht jeden Lauf erneut geprüft wird
+    await db.update(leads).set({ likedAt: ctx.deps.now() }).where(eq(leads.id, lead.id));
+    if (!liked) continue;
+    await log({ accountId: ctx.account.id, campaignId: ctx.campaign.id, leadId: lead.id, kind: "like", action: "Beitrag geliked", detail: `${lead.firstName} ${lead.lastName}` });
+    done++;
+    ctx.summary.geliked++;
+  }
+}
+
+/* ---------- Version 2: Unternehmensseiten folgen ---------- */
+async function stepFollowCompany(ctx: Ctx) {
+  const max = ctx.campaign.settings.followCompany?.max ?? 0;
+  if (max <= 0) return;
+  const n = Math.max(0, max - (await countKindSince(ctx.account.id, "firma", startOfBerlinDay(ctx.deps.now()))));
+  const candidates = await db.select().from(leads).where(and(
+    eq(leads.campaignId, ctx.campaign.id), isNotNull(leads.companyProviderId), isNull(leads.companyFollowedAt), isNull(leads.skipReason),
+    inArray(leads.status, ["besucht", "eingeladen", "vernetzt", "nachricht1", "nachricht2"]),
+  )).orderBy(asc(leads.visitedAt)).limit(n * 3);
+  let done = 0;
+  for (const lead of candidates) {
+    if (done >= n) break;
+    // Jede Firma nur einmal je Konto
+    const [already] = await db.select({ id: leads.id }).from(leads).where(and(
+      eq(leads.accountId, ctx.account.id), eq(leads.companyProviderId, lead.companyProviderId!), isNotNull(leads.companyFollowedAt),
+    )).limit(1);
+    if (already) {
+      await db.update(leads).set({ companyFollowedAt: ctx.deps.now() }).where(eq(leads.id, lead.id));
+      continue;
+    }
+    await checkpoint(ctx);
+    try {
+      await guarded(ctx, () => ctx.deps.provider.followCompany(lead.companyProviderId!));
+    } catch (e) {
+      if (e instanceof ProviderError && e.code === "not_supported") return note(ctx, "company", "Unternehmensseiten folgen ist über die Schnittstelle nicht verfügbar");
+      if (e instanceof ProviderError && (e.code === "not_found" || e.code === "already_done")) {
+        await db.update(leads).set({ companyFollowedAt: ctx.deps.now() }).where(eq(leads.id, lead.id));
+        continue;
+      }
+      throw e;
+    }
+    await db.update(leads).set({ companyFollowedAt: ctx.deps.now() }).where(eq(leads.id, lead.id));
+    await log({ accountId: ctx.account.id, campaignId: ctx.campaign.id, leadId: lead.id, kind: "firma", action: "Unternehmensseite gefolgt", detail: lead.company ?? lead.companyProviderId ?? "" });
+    done++;
+    ctx.summary.firmenGefolgt++;
   }
 }
 

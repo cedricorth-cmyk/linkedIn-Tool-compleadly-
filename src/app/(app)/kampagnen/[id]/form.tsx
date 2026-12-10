@@ -4,7 +4,19 @@ import { useActionState, useState } from "react";
 import type { Campaign } from "@/db/schema";
 import { WEEKDAYS } from "@/lib/defaults";
 import { PLACEHOLDERS, renderMessage, unknownPlaceholders } from "@/lib/salutation";
-import { saveCampaign } from "../../actions";
+import { importLeads, saveCampaign } from "../../actions";
+
+export function LeadImportForm({ campaignId }: { campaignId: number }) {
+  const [state, action, pending] = useActionState(importLeads.bind(null, campaignId), undefined);
+  return (
+    <form action={action} className="flex flex-wrap items-center gap-3">
+      <input type="file" name="file" accept=".csv,text/csv" className="text-sm" />
+      <button className="btn-primary" disabled={pending}>{pending ? "Importiere …" : "Importieren"}</button>
+      {state?.ok && <span className="text-sm text-emerald-700">{state.ok}</span>}
+      {state?.error && <span className="text-sm text-red-600">{state.error}</span>}
+    </form>
+  );
+}
 
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
 
@@ -27,11 +39,12 @@ function Num({ name, label, value }: { name: string; label: string; value: numbe
 export function CampaignForm({ campaign, senderName }: { campaign: Campaign; senderName: string }) {
   const [state, action, pending] = useActionState(saveCampaign.bind(null, campaign.id), undefined);
   const [m1, setM1] = useState(campaign.message1);
+  const [im, setIm] = useState(campaign.inmailText);
   const [m2, setM2] = useState(campaign.message2);
   const [sample, setSample] = useState(0);
   const s = campaign.settings;
   const lead = SAMPLES[sample];
-  const unknown = [...unknownPlaceholders(m1), ...unknownPlaceholders(m2)];
+  const unknown = [...unknownPlaceholders(m1), ...unknownPlaceholders(m2), ...unknownPlaceholders(im)];
 
   return (
     <form action={action} className="space-y-6">
@@ -41,8 +54,8 @@ export function CampaignForm({ campaign, senderName }: { campaign: Campaign; sen
           <input className="input" id="name" name="name" defaultValue={campaign.name} required />
         </div>
         <div>
-          <label className="label" htmlFor="searchUrl">LinkedIn-Such-URL der Zielgruppe</label>
-          <input className="input" id="searchUrl" name="searchUrl" defaultValue={campaign.searchUrl ?? ""} placeholder="https://www.linkedin.com/search/results/people/?…" />
+          <label className="label" htmlFor="searchUrls">LinkedIn-Suchlinks der Zielgruppe (einer pro Zeile, werden nacheinander abgearbeitet)</label>
+          <textarea className="input min-h-20 font-mono text-xs" id="searchUrls" name="searchUrls" defaultValue={campaign.searchUrls.join("\n")} placeholder="https://www.linkedin.com/search/results/people/?…" />
         </div>
         <fieldset>
           <legend className="label">Wochentage</legend>
@@ -84,6 +97,21 @@ export function CampaignForm({ campaign, senderName }: { campaign: Campaign; sen
           <Num name="message2Max" label="6. Nachricht 2, max." value={s.message2.max} />
           <Num name="message2MinDays" label="frühestens (Tage) nach Nachricht 1" value={s.message2.minDaysAfterMessage1} />
         </div>
+        <h3 className="pt-2 text-sm font-semibold">Version 2 (0 = aus)</h3>
+        <div className="grid gap-4 md:grid-cols-4">
+          <Num name="likePostsMax" label="Beiträge vernetzter Kontakte liken, max." value={s.likePosts?.max ?? 0} />
+          <Num name="followCompanyMax" label="Unternehmensseiten folgen, max." value={s.followCompany?.max ?? 0} />
+        </div>
+        <h3 className="pt-2 text-sm font-semibold">InMails (0 = aus, braucht LinkedIn Premium)</h3>
+        <div className="grid gap-4 md:grid-cols-4">
+          <Num name="inmailMax" label="InMails an offene Profile, max." value={s.inmail?.max ?? 0} />
+        </div>
+        <p className="text-xs text-slate-500">
+          Besuchte Personen mit offenem Profil bekommen eine InMail statt einer Einladung (frühestens 2 Std. nach dem Besuch). Antwortet jemand, stoppt alles wie bei Nachrichten. Text unten bei „Nachrichten“.
+        </p>
+        <p className="text-xs text-slate-500">
+          Liken: neuester eigener Beitrag (höchstens 60 Tage alt), je Person einmal. Unternehmensseiten folgen bietet Unipile derzeit nicht an; im echten Betrieb wird der Schritt übersprungen und im Protokoll vermerkt.
+        </p>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" name="skipWithoutPhoto" defaultChecked={s.skipWithoutPhoto} />
           Profile ohne Foto überspringen
@@ -110,6 +138,7 @@ export function CampaignForm({ campaign, senderName }: { campaign: Campaign; sen
               <textarea
                 className="input min-h-56 font-mono text-xs" id={name as string} name={name as string}
                 value={value as string} onChange={(e) => (set as (v: string) => void)(e.target.value)}
+                placeholder={"Eigener Text, z. B.\nHallo {{anrede}},\n\n…\n\nViele Grüße\n{{absender}}"}
               />
             </div>
             <div>
@@ -118,6 +147,21 @@ export function CampaignForm({ campaign, senderName }: { campaign: Campaign; sen
             </div>
           </div>
         ))}
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-2">
+            <label className="label" htmlFor="inmailSubject">InMail-Betreff</label>
+            <input className="input" id="inmailSubject" name="inmailSubject" defaultValue={campaign.inmailSubject} placeholder="Eigener Betreff" />
+            <label className="label" htmlFor="inmailText">InMail-Text</label>
+            <textarea
+              className="input min-h-44 font-mono text-xs" id="inmailText" name="inmailText" value={im} onChange={(e) => setIm(e.target.value)}
+              placeholder="Eigener Text (nur nötig, wenn InMails eingeschaltet sind)"
+            />
+          </div>
+          <div>
+            <p className="label">Vorschau InMail</p>
+            <div className="min-h-44 whitespace-pre-wrap rounded-md bg-slate-50 p-3 text-sm">{renderMessage(im, lead, senderName || "(Absendername in den Einstellungen)")}</div>
+          </div>
+        </div>
         {unknown.length > 0 && <p className="text-sm text-red-600">Unbekannter Platzhalter: {unknown.join(", ")}</p>}
       </section>
 

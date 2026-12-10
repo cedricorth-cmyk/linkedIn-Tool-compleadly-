@@ -31,9 +31,11 @@ export function fakeProfile(providerId: string): Profile {
   const publicId = `${providerId.toLowerCase()}`;
   return {
     providerId, publicId, firstName, lastName, company,
+    companyProviderId: `SIMCO${(h >>> 11) % COMPANIES.length}`,
     headline: `${ROLES[(h >>> 13) % ROLES.length]} bei ${company}`,
     profileUrl: profileUrlFor(publicId),
     hasPhoto: (h >>> 17) % 10 !== 0,
+    openProfile: (h >>> 19) % 4 === 0,
   };
 }
 
@@ -87,6 +89,15 @@ export class SimulatedProvider implements LinkedInProvider {
   }
 
   async follow(): Promise<void> {
+    this.failIfConfigured();
+  }
+
+  async likeLatestPost(providerId: string): Promise<boolean> {
+    this.failIfConfigured();
+    return hashString(`${providerId}:post`) % 10 < 7;
+  }
+
+  async followCompany(): Promise<void> {
     this.failIfConfigured();
   }
 
@@ -148,16 +159,23 @@ export class SimulatedProvider implements LinkedInProvider {
     return { chatId: chatId ?? `SIMCHAT-${providerId}`, messageId: `SIMMSG-${providerId}-${this.now().getTime()}` };
   }
 
+  async sendInMail(providerId: string) {
+    this.failIfConfigured();
+    return { chatId: `SIMCHAT-${providerId}`, messageId: `SIMINMAIL-${providerId}-${this.now().getTime()}` };
+  }
+
   /** Antworten, die im echten Betrieb per Webhook kämen */
   async pollEvents(since: Date): Promise<ProviderEvent[]> {
     const now = this.now();
     const rows = await db.select().from(leads).where(and(
-      eq(leads.accountId, this.accountId), inArray(leads.status, ["nachricht1", "nachricht2"]),
-      isNotNull(leads.message1At), isNull(leads.repliedAt), isNotNull(leads.providerId),
+      eq(leads.accountId, this.accountId), inArray(leads.status, ["nachricht1", "nachricht2", "inmail"]),
+      isNull(leads.repliedAt), isNotNull(leads.providerId),
     ));
     const events: ProviderEvent[] = [];
     for (const l of rows) {
-      const r = simReply(l.providerId!, l.message1At!);
+      const sentAt = l.message1At ?? l.inmailAt;
+      if (!sentAt) continue;
+      const r = simReply(l.providerId!, sentAt);
       if (r && r.at > since && r.at <= now) {
         events.push({
           type: "message", externalId: `SIMREPLY-${l.providerId}`, chatId: l.chatId ?? `SIMCHAT-${l.providerId}`,

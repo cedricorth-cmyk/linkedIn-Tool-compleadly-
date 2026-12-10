@@ -32,7 +32,7 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
-export type ImportedPerson = { profileUrl: string; firstName: string; lastName: string };
+export type ImportedPerson = { profileUrl: string; firstName: string; lastName: string; company: string; headline: string };
 
 /** Findet Spalten für Profil-URL und Namen anhand typischer Überschriften (CompLeadly-Export u. a.) */
 export function peopleFromCsv(text: string): { people: ImportedPerson[]; skipped: number } {
@@ -44,6 +44,9 @@ export function peopleFromCsv(text: string): { people: ImportedPerson[]; skipped
   if (urlCol < 0) urlCol = rows[1].findIndex((v) => /linkedin\.com\/in\//i.test(v));
   const firstCol = find("vorname", "first");
   const lastCol = find("nachname", "last", "surname");
+  const companyCol = find("firma", "unternehmen", "company");
+  const headlineCol = find("position", "headline", "titel", "title", "job");
+  const nameCol = firstCol < 0 && lastCol < 0 ? head.findIndex((h) => h === "name" || h === "full name" || h === "vollständiger name") : -1;
   const people: ImportedPerson[] = [];
   let skipped = 0;
   for (const r of rows.slice(1)) {
@@ -52,7 +55,15 @@ export function peopleFromCsv(text: string): { people: ImportedPerson[]; skipped
       skipped++;
       continue;
     }
-    people.push({ profileUrl: url, firstName: firstCol >= 0 ? r[firstCol]?.trim() ?? "" : "", lastName: lastCol >= 0 ? r[lastCol]?.trim() ?? "" : "" });
+    let firstName = firstCol >= 0 ? r[firstCol]?.trim() ?? "" : "";
+    let lastName = lastCol >= 0 ? r[lastCol]?.trim() ?? "" : "";
+    if (nameCol >= 0) {
+      const parts = (r[nameCol] ?? "").trim().split(/\s+/);
+      lastName = parts.length > 1 ? parts.pop()! : "";
+      firstName = parts.join(" ");
+    }
+    const cell = (i: number) => (i >= 0 ? r[i]?.trim() ?? "" : "");
+    people.push({ profileUrl: url, firstName, lastName, company: cell(companyCol), headline: cell(headlineCol) });
   }
   return { people, skipped };
 }

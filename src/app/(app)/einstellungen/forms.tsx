@@ -85,11 +85,25 @@ export function LiveForm({ account }: { account: LinkedinAccount }) {
   );
 }
 
-export function ImportForm({ accountId }: { accountId: number }) {
+export function ImportForm({ accountId, campaigns }: { accountId: number; campaigns: { id: number; name: string }[] }) {
   const [state, action, pending] = useActionState(importCompleadly.bind(null, accountId), undefined);
   return (
     <form action={action} className="space-y-3">
-      <input type="file" name="file" accept=".csv,text/csv" className="text-sm" />
+      <input type="file" name="file" accept=".csv,.json,text/csv,application/json" className="text-sm" />
+      <div>
+        <label className="label" htmlFor="campaignId">Kampagne zuordnen</label>
+        <select className="input" id="campaignId" name="campaignId" defaultValue="0">
+          <option value="0">Automatisch nach Workflow-Name (sonst keine)</option>
+          {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </div>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" name="continue" className="mt-1" />
+        <span>
+          Laufende Sequenzen fortsetzen: Frisch Vernetzte (höchstens 14 Tage) bekommen Nachricht 1, wer Nachricht 1 mit bekanntem Datum hat und nicht
+          geantwortet hat, bekommt Nachricht 2. Alle anderen werden gesperrt. Nur nutzen, wenn CompLeadly für dieses Konto aus ist.
+        </span>
+      </label>
       <div className="flex items-center gap-3">
         <button className="btn-primary" disabled={pending}>{pending ? "Importiere …" : "Importieren"}</button>
         <Status state={state} />

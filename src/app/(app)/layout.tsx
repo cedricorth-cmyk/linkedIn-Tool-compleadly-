@@ -4,13 +4,18 @@ import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { activeAccount } from "@/lib/access";
 import { NavLinks } from "@/components/nav-links";
+import { LegalLinks } from "@/components/legal-links";
 import { isLive } from "@/engine/providers";
+import { killSwitch, workerHeartbeat } from "@/engine/settings";
+import { fmtDateTime } from "@/lib/format";
 import { logout, switchAccount } from "./actions";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
   const { account, accounts } = await activeAccount(user.id);
 
+  const [kill, beat] = await Promise.all([killSwitch(), workerHeartbeat()]);
+  const workerStale = isStale(beat);
   let openReplies = 0;
   if (account) {
     const [row] = await db.select({ n: count() }).from(schema.leads).where(and(
@@ -37,11 +42,24 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           </form>
         )}
         <NavLinks openReplies={openReplies} isAdmin={user.isAdmin} />
-        <form action={logout} className="md:mt-auto">
-          <button className="text-xs text-white/70 underline hover:text-white">Abmelden</button>
-        </form>
+        <div className="space-y-2 md:mt-auto">
+          <form action={logout}>
+            <button className="text-xs text-white/70 underline hover:text-white">Abmelden</button>
+          </form>
+          <LegalLinks className="text-white/70" />
+        </div>
       </aside>
       <main className="flex-1 p-4 md:p-8">
+        {kill && (
+          <p className="mb-4 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm font-medium text-red-900">
+            Not-Aus aktiv seit {fmtDateTime(new Date(kill.at))} (durch {kill.by}). Alle Konten stehen still.
+          </p>
+        )}
+        {workerStale && (
+          <p className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            Der Hintergrund-Prozess hat sich {beat ? `seit ${fmtDateTime(beat)}` : "noch nie"} nicht gemeldet. Ohne ihn laufen keine Kampagnen.
+          </p>
+        )}
         {account && !isLive(account) && (
           <p className="mb-4 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900">
             Simulation: Alle Abläufe laufen gegen ein erfundenes LinkedIn. Nichts wird an echte Personen gesendet.
@@ -51,4 +69,9 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       </main>
     </div>
   );
+}
+
+/** Hintergrund-Prozess gilt als ausgefallen, wenn er sich länger als 5 Min. nicht gemeldet hat */
+function isStale(beat: Date | null) {
+  return !beat || new Date().getTime() - beat.getTime() > 5 * 60_000;
 }

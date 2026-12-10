@@ -7,7 +7,8 @@ import { ownAccount, ownLead } from "@/lib/access";
 import { fmtDateTime, SOURCE_LABEL } from "@/lib/format";
 import { renderMessage, salutation } from "@/lib/salutation";
 import { StatusBadge } from "@/components/badges";
-import { blockLead, setGender, simulateReply } from "../../actions";
+import { blockLead, deleteLeadData, setGender, simulateReply } from "../../actions";
+import { ConfirmButton } from "@/components/confirm-button";
 
 export default async function LeadPage({ params }: PageProps<"/leads/[id]">) {
   const user = await requireUser();
@@ -112,6 +113,19 @@ export default async function LeadPage({ params }: PageProps<"/leads/[id]">) {
           {log.map((e) => <li key={e.id}><span className="text-slate-500">{fmtDateTime(e.createdAt)}</span> {e.action}{e.detail && `: ${e.detail}`}</li>)}
           {log.length === 0 && <li className="text-slate-500">Keine Einträge.</li>}
         </ul>
+      </div>
+
+      <div className="card space-y-2">
+        <p className="label">Datenschutz (DSGVO)</p>
+        <p className="text-sm text-slate-600">
+          Auskunft: alle gespeicherten Daten als Datei. Löschen: entfernt Lead, Verlauf und Namen im Protokoll. Ein Sperrlisten-Eintrag ohne Namen bleibt, damit die Person nie wieder angeschrieben wird.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <a href={`/api/leads/${lead.id}/export`} className="btn-secondary">Auskunft herunterladen</a>
+          <form action={deleteLeadData.bind(null, lead.id)}>
+            <ConfirmButton className="btn-danger" message="Alle Daten zu dieser Person endgültig löschen?">Daten löschen</ConfirmButton>
+          </form>
+        </div>
       </div>
     </div>
   );
