@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import "@fontsource-variable/plus-jakarta-sans";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -7,12 +8,12 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "Outreach", statusBarStyle: "default" },
 };
 
-export const viewport: Viewport = { themeColor: "#0f3d5c" };
+export const viewport: Viewport = { themeColor: "#0e3550" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="de" className="h-full antialiased">
-      <body className="min-h-full bg-slate-50 text-slate-900">{children}</body>
+      <body className="min-h-full bg-canvas text-slate-800">{children}</body>
     </html>
   );
 }

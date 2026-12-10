@@ -17,9 +17,11 @@
     "unipile:webhooks": "tsx scripts/register-webhooks.ts"
   },
   "dependencies": {
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "bcryptjs": "^3.0.3",
     "drizzle-orm": "^0.45.4",
     "jose": "^6.3.1",
+    "lucide-react": "^1.89.0",
     "next": "16.5.1",
     "nodemailer": "^10.6.6",
     "postgres": "^4.3.0",

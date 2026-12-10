@@ -1,19 +1,23 @@
 import Link from "next/link";
-import { count, eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, sql } from "drizzle-orm";
+import { CalendarDays, FlaskConical, Pencil, Play, Plus, Power, Send } from "lucide-react";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { activeAccount } from "@/lib/access";
 import { WEEKDAYS } from "@/lib/defaults";
+import { fmtDate, fmtRelative } from "@/lib/format";
+import { startOfBerlinDay } from "@/engine/time";
 import { createCampaign, dryRunCampaign, startRunNow, toggleCampaign } from "../actions";
 
-const { campaigns, leads } = schema;
+const { campaigns, leads, logEntries } = schema;
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
 
 export default async function CampaignsPage() {
   const user = await requireUser();
   const { account } = await activeAccount(user.id);
   if (!account) return null;
-  const [rows, counts] = await Promise.all([
+  const since = startOfBerlinDay(new Date());
+  const [rows, counts, today, last] = await Promise.all([
     db.select().from(campaigns).where(eq(campaigns.accountId, account.id)).orderBy(campaigns.id),
     db.select({
       id: leads.campaignId, n: count(),
@@ -22,89 +26,103 @@ export default async function CampaignsPage() {
       messaged: sql<number>`count(*) filter (where ${leads.message1At} is not null)::int`,
       replied: sql<number>`count(*) filter (where ${leads.message1At} is not null and ${leads.repliedAt} is not null)::int`,
     }).from(leads).where(eq(leads.accountId, account.id)).groupBy(leads.campaignId),
+    db.select({ id: logEntries.campaignId, n: count() }).from(logEntries)
+      .where(and(eq(logEntries.accountId, account.id), gte(logEntries.createdAt, since), sql`${logEntries.kind} is not null`)).groupBy(logEntries.campaignId),
+    db.select({ id: logEntries.campaignId, at: sql<Date>`max(${logEntries.createdAt})` }).from(logEntries)
+      .where(eq(logEntries.accountId, account.id)).groupBy(logEntries.campaignId).orderBy(desc(sql`max(${logEntries.createdAt})`)),
   ]);
   const stats = new Map(counts.map((c) => [c.id, c]));
-  const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)} %` : "–");
+  const done = new Map(today.map((t) => [t.id, t.n]));
+  const lastAt = new Map(last.map((l) => [l.id, new Date(l.at)]));
+  const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}\u00a0%` : "–");
 
   return (
-    <div>
-      <h1 className="h1">Kampagnen</h1>
-      <form action={createCampaign.bind(null, account.id)} className="card mb-4 flex flex-wrap items-end gap-3">
+    <div className="card">
+      <h1 className="h1">Meine Kampagnen</h1>
+      <p className="sub">Eine Kampagne ist eine automatische Abfolge von Schritten (Besuchen, Vernetzen, Nachrichten) für eine Zielgruppe.</p>
+
+      <form action={createCampaign.bind(null, account.id)} className="mb-5 flex flex-wrap items-end gap-2">
         <div>
           <label className="label" htmlFor="name">Neue Kampagne</label>
-          <input className="input" id="name" name="name" placeholder="Name, z. B. Logistik" required />
+          <input className="input w-60" id="name" name="name" placeholder="Name, z. B. Logistik" required />
         </div>
         <div>
-          <label className="label" htmlFor="copyFrom">Vorlage</label>
-          <select className="input" id="copyFrom" name="copyFrom" defaultValue="">
-            <option value="">Leer beginnen</option>
-            {rows.map((c) => <option key={c.id} value={c.id}>Kopie von {c.name}</option>)}
+          <label className="label" htmlFor="copyFrom">Einstellungen</label>
+          <select className="input w-56" id="copyFrom" name="copyFrom" defaultValue="">
+            <option value="">Standardwerte</option>
+            {rows.map((c) => <option key={c.id} value={c.id}>wie {c.name}</option>)}
           </select>
         </div>
-        <button className="btn-primary">Anlegen</button>
-        <p className="w-full text-xs text-slate-500">Neue Kampagnen starten gestoppt. Erst Texte und Such-URL prüfen, dann aktivieren.</p>
+        <button className="btn-primary"><Plus size={16} /> Neue Kampagne</button>
+        <span className="text-xs text-slate-500">Startet gestoppt und ohne Texte.</span>
       </form>
-      {rows.length === 0 && <p className="text-slate-500">Noch keine Kampagne angelegt.</p>}
-      <div className="grid gap-4 md:grid-cols-2">
-        {rows.map((c) => (
-          <div key={c.id} className="card space-y-3">
-            <div className="flex items-start justify-between">
-              <div>
-                <Link href={`/kampagnen/${c.id}`} className="text-lg font-semibold text-[#0f3d5c] underline">{c.name}</Link>
-                <p className="text-sm text-slate-500">{stats.get(c.id)?.n ?? 0} Leads</p>
-              </div>
-              <span className={`rounded px-2 py-0.5 text-xs font-medium ${c.active ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600"}`}>
-                {c.active ? "Aktiv" : "Gestoppt"}
-              </span>
-            </div>
-            <div className="flex gap-1">
-              {ORDER.map((d) => (
-                <span key={d} className={`rounded px-1.5 py-0.5 text-xs ${c.weekdays.includes(d) ? "bg-[#0f3d5c] text-white" : "bg-slate-100 text-slate-400"}`}>
-                  {WEEKDAYS[d]}
-                </span>
-              ))}
-            </div>
-            {(() => {
+
+      <p className="mb-2 text-xs text-slate-500">{rows.length} Kampagnen</p>
+      <div className="overflow-x-auto">
+        <table className="table min-w-[860px]">
+          <thead>
+            <tr><th className="w-12" /><th>Name</th><th>Status</th><th>Tagesfortschritt</th><th>Quoten</th><th>Letzte Aktivität</th><th className="text-right">Aktionen</th></tr>
+          </thead>
+          <tbody>
+            {rows.map((c) => {
               const k = stats.get(c.id);
+              const s = c.settings;
+              const plan = s.visitorInvites.max + s.visitFollow.max + s.invites.max + s.withdraw.max + s.message1.max + s.message2.max + (s.inmail?.max ?? 0);
+              const progress = Math.min(100, Math.round(((done.get(c.id) ?? 0) / Math.max(1, plan)) * 100));
+              const at = lastAt.get(c.id);
               return (
-                <div className="grid grid-cols-2 gap-2 text-center text-sm">
-                  <div className="rounded bg-slate-50 p-2">
-                    <div className="text-lg font-semibold">{pct(k?.accepted ?? 0, k?.invited ?? 0)}</div>
-                    <div className="text-xs text-slate-500">Annahmequote ({k?.accepted ?? 0} von {k?.invited ?? 0})</div>
-                  </div>
-                  <div className="rounded bg-slate-50 p-2">
-                    <div className="text-lg font-semibold">{pct(k?.replied ?? 0, k?.messaged ?? 0)}</div>
-                    <div className="text-xs text-slate-500">Antwortquote ({k?.replied ?? 0} von {k?.messaged ?? 0})</div>
-                  </div>
-                </div>
+                <tr key={c.id}>
+                  <td><span className="grid size-10 place-items-center rounded-lg bg-brand-soft text-brand"><Send size={18} /></span></td>
+                  <td>
+                    <Link href={`/kampagnen/${c.id}`} className="font-bold !text-slate-800 hover:underline">{c.name}</Link>
+                    <p className="text-xs text-slate-500">{k?.n ?? 0} Leads · erstellt {fmtDate(c.createdAt)}</p>
+                    <div className="mt-1 flex gap-0.5">
+                      {ORDER.map((d) => (
+                        <span key={d} className={`rounded px-1 text-[10px] ${c.weekdays.includes(d) ? "bg-navy text-white" : "bg-slate-100 text-slate-400"}`}>{WEEKDAYS[d]}</span>
+                      ))}
+                    </div>
+                    {(c.searchUrls.length === 0 || c.searchExhaustedAt) && <p className="mt-1 text-xs text-amber-700">{c.searchExhaustedAt ? "Zielgruppe ausgeschöpft" : "Kein Suchlink"}</p>}
+                  </td>
+                  <td>
+                    <span className={`pill ${c.active ? "bg-brand-soft text-brand" : "bg-slate-100 text-slate-500"}`}>
+                      <span className={`size-1.5 rounded-full ${c.active ? "bg-brand" : "bg-slate-400"}`} />{c.active ? "Geplant" : "Gestoppt"}
+                    </span>
+                  </td>
+                  <td>
+                    <div className="flex items-center gap-2">
+                      <div className="h-1.5 w-28 rounded-full bg-slate-200"><div className={`h-1.5 rounded-full ${progress >= 100 ? "bg-ok" : "bg-brand"}`} style={{ width: `${progress}%` }} /></div>
+                      <span className="text-xs font-semibold">{progress}&nbsp;%</span>
+                    </div>
+                  </td>
+                  <td className="text-xs text-slate-600">
+                    Annahme <strong>{pct(k?.accepted ?? 0, k?.invited ?? 0)}</strong><br />Antwort <strong>{pct(k?.replied ?? 0, k?.messaged ?? 0)}</strong>
+                  </td>
+                  <td className="text-xs">
+                    <span className="inline-flex items-center gap-1 font-semibold"><CalendarDays size={13} /> {at ? fmtDate(at) : "–"}</span>
+                    {at && <p className="text-slate-500">{fmtRelative(at)}</p>}
+                  </td>
+                  <td>
+                    <div className="flex flex-wrap justify-end gap-1.5">
+                      <Link href={`/kampagnen/${c.id}`} className="btn-secondary py-1.5"><Pencil size={14} /> Bearbeiten</Link>
+                      <form action={dryRunCampaign.bind(null, c.id)}>
+                        <button className="btn-secondary py-1.5" title="Zeigt, was ein Lauf jetzt tun würde. Sendet nichts."><FlaskConical size={14} /> Probelauf</button>
+                      </form>
+                      {!account.paused && (
+                        <form action={startRunNow.bind(null, c.id)}>
+                          <button className="btn-secondary py-1.5" title="Startet einen Lauf sofort, unabhängig vom Wochentag"><Play size={14} /> Jetzt laufen lassen</button>
+                        </form>
+                      )}
+                      <form action={toggleCampaign.bind(null, c.id)}>
+                        <button className={c.active ? "btn-danger py-1.5" : "btn-go py-1.5"}><Power size={14} /> {c.active ? "Stoppen" : "Aktivieren"}</button>
+                      </form>
+                    </div>
+                  </td>
+                </tr>
               );
-            })()}
-            <ul className="text-sm text-slate-600">
-              <li>Profilbesucher einladen: bis {c.settings.visitorInvites.max}</li>
-              <li>Besuchen und folgen: {c.settings.visitFollow.min}–{c.settings.visitFollow.max}</li>
-              <li>Einladungen: {c.settings.invites.min}–{c.settings.invites.max}</li>
-              <li>Zurückziehen: bis {c.settings.withdraw.max}, älter als {c.settings.withdraw.olderThanDays} Tage</li>
-              <li>Nachricht 1: bis {c.settings.message1.max} · Nachricht 2: bis {c.settings.message2.max}</li>
-              {c.searchUrls.length === 0 && <li className="text-amber-700">Keine Such-URL hinterlegt</li>}
-              {c.searchUrls.length > 0 && <li>Suchlinks: {c.searchUrls.length}, aktuell Nr. {Math.min(c.searchIndex + 1, c.searchUrls.length)}</li>}
-              {c.searchExhaustedAt && <li className="text-amber-700">Zielgruppe ausgeschöpft, neue Such-URL nötig</li>}
-            </ul>
-            <div className="flex flex-wrap gap-2">
-              <Link href={`/kampagnen/${c.id}`} className="btn-secondary">Bearbeiten</Link>
-              <form action={toggleCampaign.bind(null, c.id)}>
-                <button className="btn-secondary">{c.active ? "Stoppen" : "Aktivieren"}</button>
-              </form>
-              <form action={dryRunCampaign.bind(null, c.id)}>
-                <button className="btn-secondary" title="Zeigt, was ein Lauf jetzt tun würde. Sendet nichts.">Probelauf</button>
-              </form>
-              {!account.paused && (
-                <form action={startRunNow.bind(null, c.id)}>
-                  <button className="btn-secondary" title="Startet einen Lauf sofort, unabhängig vom Wochentag">Jetzt laufen lassen</button>
-                </form>
-              )}
-            </div>
-          </div>
-        ))}
+            })}
+            {rows.length === 0 && <tr><td colSpan={7} className="py-8 text-center text-slate-500">Noch keine Kampagne angelegt.</td></tr>}
+          </tbody>
+        </table>
       </div>
     </div>
   );

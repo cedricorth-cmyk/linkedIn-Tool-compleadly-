@@ -33,3 +33,13 @@ export const SOURCE_LABEL: Record<string, string> = {
   compleadly_import: "Import CompLeadly",
   import: "CSV-Import",
 };
+
+/** „vor 5 Minuten“, „vor 3 Stunden“, sonst Datum */
+export function fmtRelative(v: Date, now = new Date()): string {
+  const min = Math.round((now.getTime() - v.getTime()) / 60_000);
+  if (min < 1) return "gerade eben";
+  if (min < 60) return `vor ${min} Min.`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `vor ${h} ${h === 1 ? "Stunde" : "Stunden"}`;
+  return fmtDate(v);
+}
