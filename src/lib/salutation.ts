@@ -37,13 +37,16 @@ export const PLACEHOLDERS = {
   "{{vorname}}": "Vorname",
   "{{nachname}}": "Nachname",
   "{{firma}}": "Firma",
+  "{{absender}}": "Absendername des Kontos",
 } as const;
 
 export function renderMessage(
   template: string,
   lead: SalutationInput & { company?: string | null },
+  senderName = "",
 ): string {
   return template
+    .replaceAll("{{absender}}", senderName)
     .replaceAll("{{anrede}}", salutation(lead))
     .replaceAll("{{vorname}}", lead.firstName.trim())
     .replaceAll("{{nachname}}", cleanLastName(lead.lastName))

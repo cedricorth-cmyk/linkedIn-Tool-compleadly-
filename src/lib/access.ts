@@ -2,6 +2,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { and, asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { log } from "@/engine/log";
 
 const { linkedinAccounts, campaigns, leads } = schema;
 
@@ -42,9 +43,4 @@ export async function ownLead(userId: number, leadId: number) {
   return row.lead;
 }
 
-export async function addLog(entry: {
-  accountId: number; action: string; detail?: string; level?: "info" | "warnung" | "fehler";
-  campaignId?: number | null; leadId?: number | null;
-}) {
-  await db.insert(schema.logEntries).values({ level: "info", ...entry });
-}
+export const addLog = log;

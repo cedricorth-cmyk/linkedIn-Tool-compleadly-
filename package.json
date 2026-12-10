@@ -11,13 +11,17 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:seed": "tsx scripts/seed.ts"
+    "db:seed": "tsx scripts/seed.ts",
+    "worker": "tsx src/worker.ts",
+    "admin:create": "tsx scripts/create-admin.ts",
+    "unipile:webhooks": "tsx scripts/register-webhooks.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "drizzle-orm": "^0.45.4",
     "jose": "^6.3.1",
     "next": "16.5.1",
+    "nodemailer": "^10.6.6",
     "postgres": "^4.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -28,6 +32,7 @@
     "@tailwindcss/turbopack": "4.3.3",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^24.19.4",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "dotenv": "^18.0.10",

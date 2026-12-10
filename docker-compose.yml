@@ -1,4 +1,18 @@
-# Für den Server (ab Etappe 2). Werte kommen aus .env auf dem Server, nie aus dem Repo.
+# Für den Server. Werte kommen aus .env auf dem Server, nie aus dem Repo.
+x-app-env: &app-env
+  DATABASE_URL: postgres://app:${POSTGRES_PASSWORD}@db:5432/linkedin
+  SESSION_SECRET: ${SESSION_SECRET:?fehlt}
+  APP_URL: https://${DOMAIN}
+  LINKEDIN_MODE: ${LINKEDIN_MODE:-simulation}
+  UNIPILE_DSN: ${UNIPILE_DSN:-}
+  UNIPILE_API_KEY: ${UNIPILE_API_KEY:-}
+  UNIPILE_WEBHOOK_SECRET: ${UNIPILE_WEBHOOK_SECRET:-}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:-}
+
 services:
   db:
     image: postgres:16-alpine
@@ -8,14 +22,22 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?fehlt}
       POSTGRES_DB: linkedin
     volumes: [dbdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d linkedin"]
+      interval: 5s
+      retries: 10
+
+  worker:
+    build: { context: ., target: worker }
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment: *app-env
 
   app:
-    build: .
+    build: { context: ., target: web }
     restart: unless-stopped
-    depends_on: [db]
-    environment:
-      DATABASE_URL: postgres://app:${POSTGRES_PASSWORD}@db:5432/linkedin
-      SESSION_SECRET: ${SESSION_SECRET:?fehlt}
+    depends_on: [worker]
+    environment: *app-env
 
   caddy:
     image: caddy:2-alpine

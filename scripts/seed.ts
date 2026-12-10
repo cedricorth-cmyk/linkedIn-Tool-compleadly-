@@ -36,22 +36,22 @@ const REPLIES = [
 ];
 
 async function main() {
-  await db.execute(sql`TRUNCATE ${messages}, ${logEntries}, ${blocklist}, ${leads}, ${campaigns}, ${linkedinAccounts}, ${users} RESTART IDENTITY CASCADE`);
+  await db.execute(sql`TRUNCATE ${schema.runs}, ${schema.webhookEvents}, ${messages}, ${logEntries}, ${blocklist}, ${leads}, ${campaigns}, ${linkedinAccounts}, ${users} RESTART IDENTITY CASCADE`);
 
   const email = (process.env.SEED_EMAIL ?? "test@example.com").toLowerCase();
   const password = process.env.SEED_PASSWORD ?? randomBytes(9).toString("base64url");
-  const [me] = await db.insert(users).values({ email, name: "Cedric Orth", passwordHash: await bcrypt.hash(password, 12) }).returning();
+  const [me] = await db.insert(users).values({ email, name: "Test-Verwalter", passwordHash: await bcrypt.hash(password, 12), isAdmin: true }).returning();
   // Zweites Login, um zu prüfen, dass jeder nur seine Daten sieht
   const [other] = await db.insert(users).values({
     email: "kollege@example.com", name: "Testkollege", passwordHash: await bcrypt.hash(password, 12),
   }).returning();
 
-  const [acc] = await db.insert(linkedinAccounts).values({ userId: me.id, name: "Cedric Orth (Test)", limits: DEFAULT_ACCOUNT_LIMITS }).returning();
-  const [otherAcc] = await db.insert(linkedinAccounts).values({ userId: other.id, name: "Testkollege", limits: DEFAULT_ACCOUNT_LIMITS }).returning();
+  const [acc] = await db.insert(linkedinAccounts).values({ userId: me.id, name: "Testkonto", senderName: "Max Mustermann", limits: DEFAULT_ACCOUNT_LIMITS }).returning();
+  const [otherAcc] = await db.insert(linkedinAccounts).values({ userId: other.id, name: "Testkollege", senderName: "Erika Beispiel", limits: DEFAULT_ACCOUNT_LIMITS }).returning();
 
   const camps = await db.insert(campaigns).values([
-    { accountId: acc.id, ...TEMPLATES.maschinenbau, weekdays: [...TEMPLATES.maschinenbau.weekdays], settings: DEFAULT_CAMPAIGN_SETTINGS },
-    { accountId: acc.id, ...TEMPLATES.grosshandel, weekdays: [...TEMPLATES.grosshandel.weekdays], settings: DEFAULT_CAMPAIGN_SETTINGS },
+    { accountId: acc.id, ...TEMPLATES.maschinenbau, weekdays: [...TEMPLATES.maschinenbau.weekdays], settings: DEFAULT_CAMPAIGN_SETTINGS, searchUrl: "https://www.linkedin.com/search/results/people/?keywords=maschinenbau%20gesch%C3%A4ftsf%C3%BChrer" },
+    { accountId: acc.id, ...TEMPLATES.grosshandel, weekdays: [...TEMPLATES.grosshandel.weekdays], settings: DEFAULT_CAMPAIGN_SETTINGS, searchUrl: "https://www.linkedin.com/search/results/people/?keywords=gro%C3%9Fhandel%20gesch%C3%A4ftsf%C3%BChrer" },
     { accountId: otherAcc.id, ...TEMPLATES.maschinenbau, name: "Kampagne Kollege", weekdays: [1, 3, 5], settings: DEFAULT_CAMPAIGN_SETTINGS },
   ]).returning();
 
@@ -90,6 +90,9 @@ async function main() {
       accountId: acc.id, campaignId: camp.id, firstName, lastName, gender, company, source, status,
       headline: `${pick(isMB ? MB_ROLE : GH_ROLE)} bei ${company}`,
       profileUrl: `https://www.linkedin.com/in/test-${n}-${firstName.toLowerCase()}`,
+      publicId: `test-${n}-${firstName.toLowerCase()}`,
+      providerId: `SEED${n}A${acc.id}`,
+      invitationId: invitedAt ? `SEEDINV${n}` : null,
       hasPhoto: rnd() > 0.1,
       visitedAt, invitedAt, withdrawnAt, connectedAt, message1At, message2At, repliedAt,
       createdAt: visitedAt ?? daysAgo(1),
@@ -103,11 +106,11 @@ async function main() {
     await log("Einladung zurückgezogen", withdrawnAt, `${name}: älter als 5 Tage`);
     await log("Vernetzung angenommen", connectedAt, name);
     if (message1At) {
-      await db.insert(messages).values({ leadId: lead.id, direction: "raus", kind: "nachricht1", body: renderMessage(camp.message1, lead), sentAt: message1At });
+      await db.insert(messages).values({ leadId: lead.id, direction: "raus", kind: "nachricht1", body: renderMessage(camp.message1, lead, acc.senderName), sentAt: message1At });
       await log("Nachricht 1 gesendet", message1At, name);
     }
     if (message2At) {
-      await db.insert(messages).values({ leadId: lead.id, direction: "raus", kind: "nachricht2", body: renderMessage(camp.message2, lead), sentAt: message2At });
+      await db.insert(messages).values({ leadId: lead.id, direction: "raus", kind: "nachricht2", body: renderMessage(camp.message2, lead, acc.senderName), sentAt: message2At });
       await log("Nachricht 2 gesendet", message2At, name);
     }
     if (repliedAt) {
@@ -115,7 +118,7 @@ async function main() {
       await db.insert(messages).values({ leadId: lead.id, direction: "rein", kind: "antwort", body, sentAt: repliedAt });
       await log("Antwort erhalten", repliedAt, `${name}: Ablauf gestoppt`);
       if (status === "gesperrt") {
-        await db.insert(blocklist).values({ accountId: acc.id, profileUrl: lead.profileUrl, name, reason: "Absage per Antwort", createdAt: repliedAt });
+        await db.insert(blocklist).values({ accountId: acc.id, profileUrl: lead.profileUrl, publicId: lead.publicId, providerId: lead.providerId, name, reason: "Absage per Antwort", createdAt: repliedAt });
         await db.update(leads).set({ replyHandledAt: repliedAt }).where(sql`${leads.id} = ${lead.id}`);
         await log("Gesperrt", repliedAt, `${name}: Absage per Antwort`);
       }
@@ -129,6 +132,7 @@ async function main() {
 
   console.log(`Fertig: ${plan.length} Test-Leads.`);
   console.log(`Login: ${email} / ${password}`);
+  console.log(`(Verwalter, Konto "Testkonto" im Simulationsmodus)`);
   console.log(`Zweites Login (zum Testen der Trennung): kollege@example.com / ${password}`);
   process.exit(0);
 }

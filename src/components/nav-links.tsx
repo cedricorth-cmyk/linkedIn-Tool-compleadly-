@@ -8,16 +8,18 @@ const LINKS = [
   { href: "/kampagnen", label: "Kampagnen" },
   { href: "/leads", label: "Leads" },
   { href: "/antworten", label: "Antworten" },
+  { href: "/laeufe", label: "Läufe" },
   { href: "/protokoll", label: "Protokoll" },
   { href: "/sperrliste", label: "Sperrliste" },
   { href: "/einstellungen", label: "Einstellungen" },
 ];
 
-export function NavLinks({ openReplies }: { openReplies: number }) {
+export function NavLinks({ openReplies, isAdmin }: { openReplies: number; isAdmin: boolean }) {
   const path = usePathname();
+  const links = isAdmin ? [...LINKS, { href: "/verwaltung", label: "Verwaltung" }] : LINKS;
   return (
     <nav className="flex gap-1 overflow-x-auto md:flex-col">
-      {LINKS.map((l) => {
+      {links.map((l) => {
         const active = l.href === "/" ? path === "/" : path.startsWith(l.href);
         return (
           <Link

@@ -40,7 +40,7 @@ export async function currentUser() {
     const { payload } = await jwtVerify(token, key());
     const uid = Number(payload.uid);
     const [user] = await db
-      .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email })
+      .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email, isAdmin: schema.users.isAdmin })
       .from(schema.users)
       .where(eq(schema.users.id, uid));
     return user ?? null;
@@ -53,5 +53,12 @@ export async function currentUser() {
 export async function requireUser() {
   const user = await currentUser();
   if (!user) redirect("/login");
+  return user;
+}
+
+/** Nur für Verwalter (Nutzer und Konten anlegen) */
+export async function requireAdmin() {
+  const user = await requireUser();
+  if (!user.isAdmin) redirect("/");
   return user;
 }

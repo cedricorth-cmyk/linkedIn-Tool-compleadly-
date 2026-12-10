@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, count, desc, eq, isNull } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { activeAccount } from "@/lib/access";
@@ -8,7 +8,7 @@ import { WEEKDAYS } from "@/lib/defaults";
 import { berlinWeekday, fmtDateTime, STATUS_LABEL } from "@/lib/format";
 import { LogLevelBadge } from "@/components/badges";
 
-const { leads, campaigns, logEntries } = schema;
+const { leads, campaigns, logEntries, runs } = schema;
 
 export default async function Overview() {
   const user = await requireUser();
@@ -16,13 +16,15 @@ export default async function Overview() {
   if (!account) return null;
 
   const today = berlinWeekday();
-  const [camps, byStatus, recent, [openReplies]] = await Promise.all([
+  const [camps, byStatus, recent, [openReplies], nextRuns] = await Promise.all([
     db.select().from(campaigns).where(eq(campaigns.accountId, account.id)).orderBy(campaigns.id),
     db.select({ status: leads.status, n: count() }).from(leads).where(eq(leads.accountId, account.id)).groupBy(leads.status),
     db.select().from(logEntries).where(eq(logEntries.accountId, account.id)).orderBy(desc(logEntries.createdAt)).limit(8),
     db.select({ n: count() }).from(leads).where(and(
       eq(leads.accountId, account.id), eq(leads.status, "geantwortet"), isNull(leads.replyHandledAt),
     )),
+    db.select({ r: runs, name: campaigns.name }).from(runs).innerJoin(campaigns, eq(runs.campaignId, campaigns.id))
+      .where(and(eq(runs.accountId, account.id), inArray(runs.status, ["geplant", "laeuft"]))).orderBy(runs.plannedAt).limit(3),
   ]);
   const todays = camps.filter((c) => c.active && c.weekdays.includes(today));
   const statusCount = Object.fromEntries(byStatus.map((r) => [r.status, r.n]));
@@ -38,6 +40,11 @@ export default async function Overview() {
           {todays.length ? todays.map((c) => (
             <Link key={c.id} href={`/kampagnen/${c.id}`} className="block font-medium text-[#0f3d5c] underline">{c.name}</Link>
           )) : <p className="text-slate-500">Keine Kampagne geplant</p>}
+          {nextRuns.map(({ r, name }) => (
+            <p key={r.id} className="mt-1 text-xs text-slate-600">
+              {r.status === "laeuft" ? "Läuft gerade" : `Start ${fmtDateTime(r.plannedAt)}`}: {name}
+            </p>
+          ))}
         </div>
         <div className="card">
           <p className="label">Offene Antworten</p>

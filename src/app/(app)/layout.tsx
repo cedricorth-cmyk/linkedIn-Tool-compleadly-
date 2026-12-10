@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { activeAccount } from "@/lib/access";
 import { NavLinks } from "@/components/nav-links";
+import { isLive } from "@/engine/providers";
 import { logout, switchAccount } from "./actions";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
@@ -35,18 +36,18 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
             <button className="mt-1 text-xs underline">Konto wechseln</button>
           </form>
         )}
-        <NavLinks openReplies={openReplies} />
+        <NavLinks openReplies={openReplies} isAdmin={user.isAdmin} />
         <form action={logout} className="md:mt-auto">
           <button className="text-xs text-white/70 underline hover:text-white">Abmelden</button>
         </form>
       </aside>
       <main className="flex-1 p-4 md:p-8">
-        {account?.status === "test" && (
+        {account && !isLive(account) && (
           <p className="mb-4 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900">
-            Testmodus: Es werden Testdaten angezeigt, nichts wird an LinkedIn gesendet.
+            Simulation: Alle Abläufe laufen gegen ein erfundenes LinkedIn. Nichts wird an echte Personen gesendet.
           </p>
         )}
-        {account ? children : <p>Für dieses Login ist noch kein LinkedIn-Konto angelegt.</p>}
+        {account ? children : <p>Für dieses Login ist noch kein LinkedIn-Konto angelegt. Bitte beim Verwalter melden.</p>}
       </main>
     </div>
   );

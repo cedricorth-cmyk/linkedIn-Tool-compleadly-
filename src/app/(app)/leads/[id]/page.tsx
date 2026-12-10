@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { asc, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
-import { ownLead } from "@/lib/access";
+import { ownAccount, ownLead } from "@/lib/access";
 import { fmtDateTime, SOURCE_LABEL } from "@/lib/format";
 import { renderMessage, salutation } from "@/lib/salutation";
 import { StatusBadge } from "@/components/badges";
@@ -15,6 +15,7 @@ export default async function LeadPage({ params }: PageProps<"/leads/[id]">) {
   const lead = await ownLead(user.id, Number(id)).catch(() => null);
   if (!lead) notFound();
 
+  const account = await ownAccount(user.id, lead.accountId);
   const [history, log, [campaign]] = await Promise.all([
     db.select().from(schema.messages).where(eq(schema.messages.leadId, lead.id)).orderBy(asc(schema.messages.sentAt)),
     db.select().from(schema.logEntries).where(eq(schema.logEntries.leadId, lead.id)).orderBy(desc(schema.logEntries.createdAt)),
@@ -26,7 +27,7 @@ export default async function LeadPage({ params }: PageProps<"/leads/[id]">) {
   const steps: [string, Date | null][] = [
     ["Besucht", lead.visitedAt], ["Eingeladen", lead.invitedAt], ["Zurückgezogen", lead.withdrawnAt],
     ["Vernetzt", lead.connectedAt], ["Nachricht 1", lead.message1At], ["Nachricht 2", lead.message2At],
-    ["Antwort", lead.repliedAt], ["An HubSpot", lead.handedToHubspotAt],
+    ["Antwort", lead.repliedAt],
   ];
   const stopped = lead.status === "geantwortet" || lead.status === "gesperrt";
 
@@ -52,6 +53,7 @@ export default async function LeadPage({ params }: PageProps<"/leads/[id]">) {
             ))}
           </ul>
           {stopped && <p className="mt-2 text-sm font-medium text-amber-700">Automatik für diese Person gestoppt.</p>}
+          {lead.skipReason && <p className="mt-2 text-sm text-slate-600">Ausgelassen: {lead.skipReason}</p>}
         </div>
         <div className="card space-y-3">
           <form action={setGender.bind(null, lead.id)} className="flex items-end gap-2">
@@ -89,7 +91,7 @@ export default async function LeadPage({ params }: PageProps<"/leads/[id]">) {
           ))}
           {history.length === 0 && <p className="text-sm text-slate-500">Noch keine Nachrichten.</p>}
         </div>
-        {!stopped && (
+        {!stopped && !account.liveEnabled && (
           <form action={simulateReply.bind(null, lead.id)} className="mt-4 flex gap-2 border-t border-slate-100 pt-3">
             <input className="input" name="body" placeholder="Test: Antwort der Person simulieren" />
             <button className="btn-secondary whitespace-nowrap">Antwort simulieren</button>
@@ -100,7 +102,7 @@ export default async function LeadPage({ params }: PageProps<"/leads/[id]">) {
       {campaign && !lead.message1At && !stopped && (
         <div className="card">
           <p className="label">So würde Nachricht 1 aussehen</p>
-          <div className="whitespace-pre-wrap text-sm">{renderMessage(campaign.message1, lead)}</div>
+          <div className="whitespace-pre-wrap text-sm">{renderMessage(campaign.message1, lead, account.senderName)}</div>
         </div>
       )}
 

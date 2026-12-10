@@ -24,7 +24,7 @@ function Num({ name, label, value }: { name: string; label: string; value: numbe
   );
 }
 
-export function CampaignForm({ campaign }: { campaign: Campaign }) {
+export function CampaignForm({ campaign, senderName }: { campaign: Campaign; senderName: string }) {
   const [state, action, pending] = useActionState(saveCampaign.bind(null, campaign.id), undefined);
   const [m1, setM1] = useState(campaign.message1);
   const [m2, setM2] = useState(campaign.message2);
@@ -114,7 +114,7 @@ export function CampaignForm({ campaign }: { campaign: Campaign }) {
             </div>
             <div>
               <p className="label">Vorschau</p>
-              <div className="min-h-56 whitespace-pre-wrap rounded-md bg-slate-50 p-3 text-sm">{renderMessage(value as string, lead)}</div>
+              <div className="min-h-56 whitespace-pre-wrap rounded-md bg-slate-50 p-3 text-sm">{renderMessage(value as string, lead, senderName || "(Absendername in den Einstellungen)")}</div>
             </div>
           </div>
         ))}

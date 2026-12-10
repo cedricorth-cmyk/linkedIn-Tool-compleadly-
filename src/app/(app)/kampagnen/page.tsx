@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { activeAccount } from "@/lib/access";
 import { WEEKDAYS } from "@/lib/defaults";
-import { toggleCampaign } from "../actions";
+import { createCampaign, startRunNow, toggleCampaign } from "../actions";
 
 const { campaigns, leads } = schema;
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -22,6 +22,22 @@ export default async function CampaignsPage() {
   return (
     <div>
       <h1 className="h1">Kampagnen</h1>
+      <form action={createCampaign.bind(null, account.id)} className="card mb-4 flex flex-wrap items-end gap-3">
+        <div>
+          <label className="label" htmlFor="name">Neue Kampagne</label>
+          <input className="input" id="name" name="name" placeholder="Name, z. B. Logistik" required />
+        </div>
+        <div>
+          <label className="label" htmlFor="copyFrom">Vorlage</label>
+          <select className="input" id="copyFrom" name="copyFrom" defaultValue="">
+            <option value="">Leer beginnen</option>
+            {rows.map((c) => <option key={c.id} value={c.id}>Kopie von {c.name}</option>)}
+          </select>
+        </div>
+        <button className="btn-primary">Anlegen</button>
+        <p className="w-full text-xs text-slate-500">Neue Kampagnen starten gestoppt. Erst Texte und Such-URL prüfen, dann aktivieren.</p>
+      </form>
+      {rows.length === 0 && <p className="text-slate-500">Noch keine Kampagne angelegt.</p>}
       <div className="grid gap-4 md:grid-cols-2">
         {rows.map((c) => (
           <div key={c.id} className="card space-y-3">
@@ -47,12 +63,19 @@ export default async function CampaignsPage() {
               <li>Einladungen: {c.settings.invites.min}–{c.settings.invites.max}</li>
               <li>Zurückziehen: bis {c.settings.withdraw.max}, älter als {c.settings.withdraw.olderThanDays} Tage</li>
               <li>Nachricht 1: bis {c.settings.message1.max} · Nachricht 2: bis {c.settings.message2.max}</li>
+              {!c.searchUrl && <li className="text-amber-700">Keine Such-URL hinterlegt</li>}
+              {c.searchExhaustedAt && <li className="text-amber-700">Zielgruppe ausgeschöpft, neue Such-URL nötig</li>}
             </ul>
             <div className="flex gap-2">
               <Link href={`/kampagnen/${c.id}`} className="btn-secondary">Bearbeiten</Link>
               <form action={toggleCampaign.bind(null, c.id)}>
                 <button className="btn-secondary">{c.active ? "Stoppen" : "Aktivieren"}</button>
               </form>
+              {!account.paused && (
+                <form action={startRunNow.bind(null, c.id)}>
+                  <button className="btn-secondary" title="Startet einen Lauf sofort, unabhängig vom Wochentag">Jetzt laufen lassen</button>
+                </form>
+              )}
             </div>
           </div>
         ))}

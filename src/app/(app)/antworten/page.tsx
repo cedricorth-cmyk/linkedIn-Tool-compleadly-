@@ -52,7 +52,7 @@ export default async function RepliesPage({ searchParams }: PageProps<"/antworte
               {!showDone && (
                 <div className="flex flex-wrap gap-2">
                   <form action={handleReply.bind(null, l.id)}>
-                    <button className="btn-primary">Erledigt, an HubSpot übergeben</button>
+                    <button className="btn-primary">Erledigt</button>
                   </form>
                   <form action={blockLead.bind(null, l.id)}>
                     <input type="hidden" name="reason" value="Absage per Antwort" />
@@ -62,7 +62,7 @@ export default async function RepliesPage({ searchParams }: PageProps<"/antworte
               )}
               {showDone && (
                 <p className="text-xs text-slate-500">
-                  {l.status === "gesperrt" ? "Gesperrt" : `An HubSpot übergeben: ${fmtDateTime(l.handedToHubspotAt)}`}
+                  {l.status === "gesperrt" ? "Gesperrt" : `Erledigt: ${fmtDateTime(l.replyHandledAt)}`}
                 </p>
               )}
             </div>
