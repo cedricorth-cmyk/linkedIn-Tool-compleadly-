@@ -1,0 +1,29 @@
+# Für den Server (ab Etappe 2). Werte kommen aus .env auf dem Server, nie aus dem Repo.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?fehlt}
+      POSTGRES_DB: linkedin
+    volumes: [dbdata:/var/lib/postgresql/data]
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on: [db]
+    environment:
+      DATABASE_URL: postgres://app:${POSTGRES_PASSWORD}@db:5432/linkedin
+      SESSION_SECRET: ${SESSION_SECRET:?fehlt}
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    command: caddy reverse-proxy --from ${DOMAIN:?fehlt} --to app:3000
+    volumes: [caddydata:/data]
+
+volumes:
+  dbdata:
+  caddydata:
