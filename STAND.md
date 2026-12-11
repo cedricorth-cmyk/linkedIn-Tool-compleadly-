@@ -1,0 +1,58 @@
+# Aktueller Stand
+
+_Zuletzt aktualisiert: 10.12.2026_
+
+## Etappen
+
+1. **Klickbare Version mit Testdaten**: fertig
+2. **Ablaufsteuerung für beliebige Konten**: fertig, läuft gegen das simulierte LinkedIn
+3. **Ausbau bis „bereit für Server und Unipile“**: fertig (siehe unten)
+4. Server buchen und Unipile-Test nur mit Cedrics Konto: vorbereitet, Anleitung in `START-HEUTE.md`, Buchung durch Cedric
+5. Weitere Konten: offen
+
+Auf Wunsch vorerst **nicht** enthalten: HubSpot-Übergabe und Montagsmeldung.
+
+## Was das Tool jetzt kann
+
+- Mehrere Nutzer, jeder mit eigenen LinkedIn-Konten. Jeder sieht nur seine Daten. Verwalter legen Nutzer und Konten unter „Verwaltung“ an.
+- Kampagnen je Konto: anlegen (leer oder Einstellungen kopieren), bearbeiten, löschen, starten, stoppen, „Jetzt laufen lassen“
+- **Keine vorgebauten Nachrichtentexte.** Jede Kampagne bekommt eigene Texte. Ohne Text lässt sich die Kampagne nicht aktivieren und der Schritt wird übersprungen.
+- Platzhalter `{{anrede}}`, `{{vorname}}`, `{{nachname}}`, `{{firma}}`, `{{absender}}` mit Live-Vorschau
+- Zielgruppe: mehrere LinkedIn-Suchlinks je Kampagne (werden nacheinander abgearbeitet), dazu Lead-Import per CSV. Dubletten und Gesperrte werden übersprungen.
+- Ablauf je Lauf: Profilbesucher einladen, Besuchen und Folgen, **InMails an offene Profile**, Einladungen, Zurückziehen, Nachricht 1, Nachricht 2, **Beiträge liken**, **Unternehmensseiten folgen**
+- Tageslimits je Konto mit wöchentlicher Steigerung, zufällige Pausen zwischen Aktionen
+- Stopp bei Antwort, Absagen automatisch auf die Sperrliste, jede Nachricht nur einmal (auch auf Datenbank-Ebene)
+- Auto-Pause 48 bis 72 Std. bei Warnung, Einschränkung oder Verbindungsabbruch, Meldung per E-Mail
+- **Probelauf**: zeigt mit Texten, was ein Lauf jetzt tun würde, ohne etwas zu senden oder zu ändern
+- **Not-Aus** für alle Konten (Verwaltung), Warnung, wenn der Hintergrund-Prozess ausfällt
+- **CompLeadly-Import**: Leads, Status, Vernetzungsdatum und Chat-Verläufe (CSV oder JSON im CompLeadly-Format). Standard: alle gesperrt. Optional „Laufende Sequenzen fortsetzen“ für eindeutige Fälle.
+- **Kennzahlen** je Kampagne: Annahmequote, Antwortquote
+- **DSGVO**: Auskunft als Datei je Person, Löschen mit Sperrlisten-Eintrag ohne Namen
+- Passwort vergessen / zurücksetzen (per E-Mail), Login-Bremse, Impressum und Datenschutz (im Tool bearbeitbar)
+- **Oberfläche im CompLeadly-Stil**: weiße Kopfzeile mit Laufstatus, dunkle Seitenleiste mit Symbolen, Übersicht mit „Statistik heute“ und Aktivitäten, Kampagnenliste mit Status, Tagesfortschritt und Quoten, Kampagnen-Detail mit Schritt-Tabelle. Eigenes Logo, eigene Schrift (lokal eingebunden, kein Google Fonts).
+- Server-Paket: Docker Compose mit täglicher Datensicherung (14 Tage), Anleitung in `DEPLOY.md`
+
+## Beim Unipile-Test zu prüfen
+
+- Profilbesucher: Endpunkt laut Unipile-Blog, ohne LinkedIn Premium eingeschränkt
+- Folgen von Personen und Unternehmensseiten: kein Endpunkt bei Unipile. Das Tool überspringt den Schritt und vermerkt es im Protokoll.
+- Liken: GET Beiträge, dann Reaktion mit `social_id` (laut Doku)
+- InMail: neuer Chat mit `linkedin[inmail]=true`, braucht Premium. Feldnamen für „offenes Profil“ und Betreff prüfen.
+- Ob ein Profilabruf mit `notify=true` als Besuch zählt
+- Felder des Webhooks „new relation“; zur Sicherheit gleicht das Tool alle 3 bis 6 Std. ab
+
+## Später
+
+- Einladungen zur Unternehmensseite: bietet Unipile nicht an
+- HubSpot-Übergabe, Montagsmeldung, KI-Personalisierung
+
+## Offene Fragen
+
+- Server: Hetzner in Deutschland (ca. 5 € im Monat) buchen? Braucht Okay.
+- Domain, z. B. linkedin.orthxbizai.com
+- Unipile: 7 Tage kostenlos testen, danach 49 € im Monat. Braucht Okay.
+- CompLeadly-Daten kurz vor dem Umstieg übernehmen (über die CompLeadly-Verbindung, kein Upload nötig)
+
+## Testdaten
+
+`SEED_PASSWORD=… npm run db:seed` legt erfundene Leads in zwei Kampagnen mit Beispieltexten an. Login `test@example.com` ist Verwalter, `kollege@example.com` ein zweiter Nutzer ohne Zugriff auf diese Daten.

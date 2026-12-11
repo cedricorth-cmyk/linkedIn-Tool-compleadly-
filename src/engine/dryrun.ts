@@ -1,0 +1,105 @@
+/**
+ * Probelauf: Zeigt, was ein Lauf jetzt tun würde, ohne etwas an LinkedIn zu senden
+ * und ohne Daten zu ändern. Alles läuft in einer Datenbank-Transaktion, die am Ende
+ * verworfen wird; LinkedIn wird nicht angefragt (Ausnahme: im Simulator die erfundene Suche).
+ */
+import { and, asc, eq, gt, inArray, isNotNull, max } from "drizzle-orm";
+import { db, schema, withRollback } from "@/db";
+import type { LinkedinAccount, RunAction } from "@/db/schema";
+import { isLive } from "./providers";
+import { profileUrlFor } from "./profile";
+import type { LinkedInProvider, Profile, SentInvitation } from "./provider";
+import { planManualRun, executeRun, type RunResult } from "./run";
+import { SimulatedProvider } from "./simulator";
+import { berlinDay } from "./time";
+
+const { leads, messages, logEntries, runs } = schema;
+
+class DryRunProvider implements LinkedInProvider {
+  readonly live = false;
+  private n = 0;
+  constructor(private account: LinkedinAccount, private sim: SimulatedProvider | null) {}
+
+  async profileViewers(limit: number) {
+    return this.sim ? this.sim.profileViewers(limit) : [];
+  }
+  async search(url: string, cursor: string | null) {
+    return this.sim ? this.sim.search(url, cursor) : { profiles: [], cursor };
+  }
+  async visit(id: string): Promise<Profile> {
+    const [l] = await db.select().from(leads).where(and(eq(leads.accountId, this.account.id), inArray(leads.providerId, [id]))).limit(1)
+      .then(async (r) => (r.length ? r : db.select().from(leads).where(and(eq(leads.accountId, this.account.id), eq(leads.publicId, id))).limit(1)));
+    if (!l && this.sim) return this.sim.visit(id);
+    return {
+      providerId: l?.providerId ?? id, publicId: l?.publicId ?? null, firstName: l?.firstName ?? "?", lastName: l?.lastName ?? "",
+      headline: l?.headline ?? null, profileUrl: l?.profileUrl ?? profileUrlFor(id), hasPhoto: l?.hasPhoto ?? true,
+    };
+  }
+  async follow() {}
+  async likeLatestPost(providerId: string) {
+    return this.sim ? this.sim.likeLatestPost(providerId) : true;
+  }
+  async followCompany() {}
+  async sendInMail(providerId: string) {
+    return { chatId: `PROBE-${providerId}`, messageId: `PROBE-${++this.n}` };
+  }
+  async invite() {
+    return { invitationId: `PROBE-${++this.n}` };
+  }
+  async sentInvitations(): Promise<SentInvitation[]> {
+    const rows = await db.select().from(leads).where(and(eq(leads.accountId, this.account.id), eq(leads.status, "eingeladen"), isNotNull(leads.invitationId)));
+    return rows.map((l) => ({ invitationId: l.invitationId!, providerId: l.providerId, publicId: l.publicId, sentAt: l.invitedAt }));
+  }
+  async cancelInvitation() {}
+  async relations() {
+    return [];
+  }
+  async hasConversation(providerId: string) {
+    const r = await db.select({ id: messages.id }).from(messages).innerJoin(leads, eq(messages.leadId, leads.id))
+      .where(and(eq(leads.accountId, this.account.id), eq(leads.providerId, providerId))).limit(1);
+    return r.length > 0;
+  }
+  async repliedSince(providerId: string, _chat: string | null, since: Date) {
+    const r = await db.select({ id: messages.id }).from(messages).innerJoin(leads, eq(messages.leadId, leads.id))
+      .where(and(eq(leads.accountId, this.account.id), eq(leads.providerId, providerId), eq(messages.direction, "rein"), gt(messages.sentAt, since))).limit(1);
+    return r.length > 0;
+  }
+  async sendMessage(providerId: string, chatId: string | null) {
+    return { chatId: chatId ?? `PROBE-${providerId}`, messageId: `PROBE-${++this.n}` };
+  }
+}
+
+const STEP: Record<string, string> = {
+  "Einladung gesendet": "Einladen", "Profil besucht": "Besuchen", Gefolgt: "Folgen", "Einladung zurückgezogen": "Zurückziehen",
+  "Nachricht 1 gesendet": "Nachricht 1", "Nachricht 2 gesendet": "Nachricht 2", "Beitrag geliked": "Liken",
+  "Unternehmensseite gefolgt": "Firma folgen", "InMail gesendet": "InMail", Hinweis: "Hinweis",
+};
+
+export async function dryRun(account: LinkedinAccount, campaignId: number, now = new Date()) {
+  const sim = isLive(account) ? null : new SimulatedProvider(account.id, () => now);
+  const provider = new DryRunProvider(account, sim);
+  const { result, actions, previews } = await withRollback(async () => {
+    const [{ maxId }] = await db.select({ maxId: max(logEntries.id) }).from(logEntries);
+    const r = await planManualRun(account.id, campaignId, now);
+    const result: RunResult | null = await executeRun(r.id, { provider, now: () => now, sleep: async () => {}, rng: Math.random, delayFactor: 0 });
+    const entries = await db.select({ e: logEntries, first: leads.firstName, last: leads.lastName })
+      .from(logEntries).leftJoin(leads, eq(logEntries.leadId, leads.id))
+      .where(and(eq(logEntries.accountId, account.id), gt(logEntries.id, maxId ?? 0))).orderBy(asc(logEntries.id));
+    const actions: RunAction[] = entries
+      .filter(({ e }) => STEP[e.action])
+      .map(({ e, first, last }) => ({ step: STEP[e.action], action: e.action, who: first ? `${first} ${last}` : "", detail: e.detail ?? undefined }));
+    // Wortlaut der Nachrichten, die rausgehen würden
+    const msgs = await db.select({ body: messages.body, kind: messages.kind, first: leads.firstName, last: leads.lastName })
+      .from(messages).innerJoin(leads, eq(messages.leadId, leads.id))
+      .where(and(eq(leads.accountId, account.id), inArray(messages.kind, ["nachricht1", "nachricht2", "inmail"]), eq(messages.sentAt, now)));
+    const previews = msgs.map((m) => ({ step: m.kind === "nachricht1" ? "Nachricht 1" : m.kind === "nachricht2" ? "Nachricht 2" : "InMail", action: "Text", who: `${m.first} ${m.last}`, detail: m.body }));
+    return { result, actions, previews };
+  });
+
+  const [saved] = await db.insert(runs).values({
+    accountId: account.id, campaignId, day: berlinDay(now), plannedAt: now, startedAt: now, finishedAt: new Date(),
+    status: "probelauf", manual: true, summary: result?.summary ?? {}, details: [...actions, ...previews],
+    error: result ? (result.reason ?? null) : "Gerade läuft ein anderer Lauf, bitte später erneut versuchen",
+  }).returning();
+  return saved;
+}
