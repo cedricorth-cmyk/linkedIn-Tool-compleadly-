@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { and, asc, count, desc, eq, gte, inArray } from "drizzle-orm";
-import { Ban, CalendarClock, Eye, FlaskConical, Gauge, History, ListChecks, Mail, MailPlus, Play, Power, Send, ThumbsUp, Building2, UserPlus, Undo2, Zap } from "lucide-react";
+import { CalendarClock, Eye, FlaskConical, Gauge, History, ListChecks, Mail, MailPlus, Play, Power, Send, ThumbsUp, Building2, UserPlus, Undo2, Zap } from "lucide-react";
 import { db, schema } from "@/db";
 import { fmtDateTime } from "@/lib/format";
 import { startOfBerlinDay } from "@/engine/time";
@@ -63,7 +63,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
             <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand"><Send size={22} /></span>
             <div>
               <h1 className="h1">{campaign.name}</h1>
-              <p className="max-w-xl text-sm text-slate-500">Die Schritte laufen je Lauf von oben nach unten, innerhalb der Tageslimits des Kontos.</p>
+              <p className="max-w-xl text-sm text-slate-500">Die Funktionen laufen je Lauf von oben nach unten. Tippe unten auf eine Funktion, um sie einzustellen.</p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -85,37 +85,12 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
             </div>
           ))}
         </div>
-        <div className="overflow-x-auto">
-          <table className="table min-w-[640px]">
-            <thead><tr><th className="w-10">#</th><th>Funktion</th><th>Status</th><th>Fortschritt heute</th><th>Limit je Lauf</th><th></th></tr></thead>
-            <tbody>
-              {steps.map((x, i) => {
-                const pct = x.max ? Math.min(100, Math.round((x.done / x.max) * 100)) : 0;
-                return (
-                  <tr key={x.name} className={x.max ? "" : "opacity-50"}>
-                    <td className="font-semibold">{i + 1}</td>
-                    <td><a href={`#schritt-${x.a}`} className="flex items-center gap-3 font-semibold !text-slate-800 hover:underline"><span className="grid size-8 place-items-center rounded-lg bg-emerald-50 text-emerald-600"><x.Icon size={16} /></span>{x.name}</a></td>
-                    <td className="text-xs">{x.max ? (pct >= 100 ? "Tagespensum erreicht" : "aktiv") : <span className="inline-flex items-center gap-1"><Ban size={12} /> aus</span>}</td>
-                    <td>
-                      <div className="flex items-center gap-2">
-                        <div className="h-1.5 w-32 rounded-full bg-slate-200"><div className={`h-1.5 rounded-full ${pct >= 100 ? "bg-ok" : "bg-brand"}`} style={{ width: `${pct}%` }} /></div>
-                        <span className="text-xs font-semibold">{x.done}</span>
-                      </div>
-                    </td>
-                    <td className="text-xs text-slate-600">{x.max || "–"}</td>
-                    <td><a href={`#schritt-${x.a}`} className="text-xs">Einstellungen</a></td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
       </section>
       {fehlt && <p className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-800">Aktivieren geht erst, wenn {fehlt} einen Text hat (oder der Schritt auf 0 steht).</p>}
       {!fehlt && !campaign.active && (!campaign.message1.trim() || !campaign.message2.trim()) && (
         <p className="mb-4 rounded-md bg-slate-50 p-3 text-sm text-slate-600">Bitte unten bei Nachricht 1 und Nachricht 2 die Texte für diese Kampagne eintragen.</p>
       )}
-      <CampaignForm campaign={campaign} senderName={account.senderName} />
+      <CampaignForm campaign={campaign} senderName={account.senderName} today={Object.fromEntries(steps.map((x) => [x.a, x.done]))} />
       <section className="card space-y-2">
         <h2 className="font-semibold">Leads importieren</h2>
         <p className="text-sm text-slate-600">
