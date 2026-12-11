@@ -5,9 +5,10 @@ import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { ownAccount, ownLead } from "@/lib/access";
 import { fmtDateTime, SOURCE_LABEL } from "@/lib/format";
-import { renderMessage, salutation } from "@/lib/salutation";
+import { renderMessage } from "@/lib/salutation";
 import { StatusBadge } from "@/components/badges";
-import { blockLead, deleteLeadData, setGender, simulateReply } from "../../actions";
+import { blockLead, deleteLeadData, simulateReply, unskipLead } from "../../actions";
+import { LeadDetailsForm } from "./details-form";
 import { ConfirmButton } from "@/components/confirm-button";
 
 export default async function LeadPage({ params }: PageProps<"/leads/[id]">) {
@@ -54,23 +55,17 @@ export default async function LeadPage({ params }: PageProps<"/leads/[id]">) {
             ))}
           </ul>
           {stopped && <p className="mt-2 text-sm font-medium text-amber-700">Automatik für diese Person gestoppt.</p>}
-          {lead.skipReason && <p className="mt-2 text-sm text-slate-600">Ausgelassen: {lead.skipReason}</p>}
+          {lead.skipReason && (
+            <form action={unskipLead.bind(null, lead.id)} className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-600">
+              <span>Übersprungen: <strong>{lead.skipReason}</strong></span>
+              {lead.status !== "gesperrt" && <button className="btn-secondary px-2 py-1 text-xs">Wieder aufnehmen</button>}
+            </form>
+          )}
         </div>
-        <div className="card space-y-3">
-          <form action={setGender.bind(null, lead.id)} className="flex items-end gap-2">
-            <div className="flex-1">
-              <label className="label" htmlFor="gender">Geschlecht (für die Anrede)</label>
-              <select className="input" id="gender" name="gender" defaultValue={lead.gender ?? ""}>
-                <option value="">Unsicher (nicht raten)</option>
-                <option value="m">Herr</option>
-                <option value="w">Frau</option>
-              </select>
-            </div>
-            <button className="btn-secondary">Speichern</button>
-          </form>
-          <p className="text-sm">Anrede: <strong>Hallo {salutation(lead)},</strong></p>
+        <div className="space-y-4">
+          <LeadDetailsForm lead={lead} />
           {lead.status !== "gesperrt" && (
-            <form action={blockLead.bind(null, lead.id)} className="flex items-end gap-2">
+            <form action={blockLead.bind(null, lead.id)} className="card flex items-end gap-2">
               <div className="flex-1">
                 <label className="label" htmlFor="reason">Dauerhaft sperren (Absage, Widerspruch)</label>
                 <input className="input" id="reason" name="reason" placeholder="Grund, z. B. Absage" />

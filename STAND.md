@@ -18,6 +18,7 @@ Auf Wunsch vorerst **nicht** enthalten: HubSpot-Übergabe und Montagsmeldung.
 - Kampagnen je Konto: anlegen (leer oder Einstellungen kopieren), bearbeiten, löschen, starten, stoppen, „Jetzt laufen lassen“
 - **Keine vorgebauten Nachrichtentexte.** Jede Kampagne bekommt eigene Texte. Ohne Text lässt sich die Kampagne nicht aktivieren und der Schritt wird übersprungen.
 - Kampagnenseite wie CompLeadly: je Funktion Tagesfortschritt (heute X von Limit, Balken), Status und letzte Aktivität. Funktionsseiten mit Reitern „Funktion“ und „Erweitert“ (Zahl der aktiven Filter am Reiter), Geschlechtsfilter beim Besuchen, Datumshinweis beim Zurückziehen, Zeichenzähler bei Texten. CompLeadly-Rundgang: /mnt/project-files/compleadly/compleadly-rundgang.md
+- Zielgruppen-Detailseite wie CompLeadly: Stand (gefunden, offen, kontaktiert, vernetzt, Antworten, übersprungen), Fortschritt der Suchlinks je Kampagne, „Warum übersprungen“, zuletzt gefundene Personen; Liste zeigt gefunden/offen. Lead-Detail: Geschlecht, eigene Anrede (hat Vorrang, auch in Nachrichten), Notiz, „Wieder aufnehmen“ bei übersprungenen Personen.
 - Platzhalter `{{anrede}}`, `{{vorname}}`, `{{nachname}}`, `{{firma}}`, `{{absender}}` mit Live-Vorschau
 - Zielgruppe: mehrere LinkedIn-Suchlinks je Kampagne (werden nacheinander abgearbeitet), dazu Lead-Import per CSV. Dubletten und Gesperrte werden übersprungen.
 - Ablauf je Lauf: Profilbesucher einladen, Besuchen und Folgen, **InMails an offene Profile**, Einladungen, Zurückziehen, Nachricht 1, Nachricht 2, **Beiträge liken**, **Unternehmensseiten folgen**
