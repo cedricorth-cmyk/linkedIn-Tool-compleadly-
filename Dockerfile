@@ -7,7 +7,7 @@ FROM node:22-alpine AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN npm run build
+RUN DATABASE_URL=postgres://build:build@localhost:5432/build npm run build
 
 # Hintergrund-Prozess (Zeitplan): führt beim Start die Datenbank-Migrationen aus
 FROM node:22-alpine AS worker
