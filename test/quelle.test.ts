@@ -73,3 +73,27 @@ describe("Automatik für Liken und Firmen", () => {
     expect(autoLimit("liken", DEFAULT_CAMPAIGN_SETTINGS, today, 25)).toBeNull();
   });
 });
+
+import { IMPORT_SKIP_REASON } from "@/engine/compleadly-import";
+
+describe("Liken bei importierten Vernetzten", () => {
+  async function prep(blockReason?: string) {
+    const { account, campaign } = await setup({ settings: { ...OFF, likePosts: { max: 3 }, sources: { liken: "vernetzte" } } });
+    const lead = await addLead(account.id, null as never, 1, { status: "vernetzt", providerId: null, skipReason: IMPORT_SKIP_REASON });
+    if (blockReason) await db.insert(schema.blocklist).values({ accountId: account.id, profileUrl: lead.profileUrl, publicId: lead.publicId, name: "x", reason: blockReason });
+    return { account, campaign, lead };
+  }
+  const likes = async () => (await db.select().from(schema.logEntries)).filter((e) => e.kind === "like").length;
+
+  it("liked nach Nachladen der ID, trotz Sperre „bereits über CompLeadly kontaktiert“", async () => {
+    const { account, campaign } = await prep("Bereits über CompLeadly kontaktiert");
+    await run(account.id, campaign.id);
+    expect(await likes()).toBe(1);
+  });
+
+  it("liked nicht bei Absage-Sperre", async () => {
+    const { account, campaign } = await prep("Absage per Antwort");
+    await run(account.id, campaign.id);
+    expect(await likes()).toBe(0);
+  });
+});
