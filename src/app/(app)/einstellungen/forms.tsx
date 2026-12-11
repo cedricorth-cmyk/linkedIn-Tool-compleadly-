@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import type { AccountLimits, LimitProfile, LinkedinAccount, LinkedinPlan } from "@/db/schema";
 import { LIMIT_PRESETS, PLAN_LABEL, presetFor } from "@/lib/defaults";
-import { changePassword, createClaudeToken, importCompleadly, saveAccount, setLinkedinPlan, setLive, type FormState } from "../actions";
+import { changePassword, createClaudeToken, importCompleadly, saveAccount, saveWeeklySettings, setLinkedinPlan, setLive, type FormState } from "../actions";
 
 function Status({ state }: { state: FormState }) {
   if (state?.ok) return <span className="text-sm text-emerald-700">{state.ok}</span>;
@@ -247,5 +247,33 @@ export function ClaudeTokenForm({ mcpUrl }: { mcpUrl: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+const DAYS = [[1, "Montag"], [2, "Dienstag"], [3, "Mittwoch"], [4, "Donnerstag"], [5, "Freitag"], [6, "Samstag"], [0, "Sonntag"]] as const;
+
+/** Wochenbericht: an/aus, Wochentag, Uhrzeit */
+export function WeeklyForm({ prefs }: { prefs: { on: boolean; weekday: number; time: string } }) {
+  const [state, action, pending] = useActionState(saveWeeklySettings, undefined);
+  return (
+    <form action={action} className="space-y-3">
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="on" defaultChecked={prefs.on} /> Wochenbericht schicken
+      </label>
+      <div className="flex flex-wrap items-end gap-3">
+        <div>
+          <label className="label" htmlFor="weekday">Tag</label>
+          <select className="input w-40" id="weekday" name="weekday" defaultValue={prefs.weekday}>
+            {DAYS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="label" htmlFor="time">Uhrzeit</label>
+          <input className="input w-32" id="time" name="time" type="time" defaultValue={prefs.time} />
+        </div>
+        <button className="btn-primary" disabled={pending}>{pending ? "Speichern …" : "Speichern"}</button>
+        <Status state={state} />
+      </div>
+    </form>
   );
 }
