@@ -8,7 +8,7 @@ import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { sql } from "drizzle-orm";
 import { db, schema } from "../src/db";
-import { DEFAULT_ACCOUNT_LIMITS, DEFAULT_CAMPAIGN_SETTINGS } from "../src/lib/defaults";
+import { DEFAULT_CAMPAIGN_SETTINGS, LIMIT_PRESETS } from "../src/lib/defaults";
 import { SAMPLE_CAMPAIGNS as TEMPLATES } from "./sample-data";
 import { renderMessage } from "../src/lib/salutation";
 
@@ -47,8 +47,8 @@ async function main() {
     email: "kollege@example.com", name: "Testkollege", passwordHash: await bcrypt.hash(password, 12),
   }).returning();
 
-  const [acc] = await db.insert(linkedinAccounts).values({ userId: me.id, name: "Testkonto", senderName: "Max Mustermann", limits: DEFAULT_ACCOUNT_LIMITS }).returning();
-  const [otherAcc] = await db.insert(linkedinAccounts).values({ userId: other.id, name: "Testkollege", senderName: "Erika Beispiel", limits: DEFAULT_ACCOUNT_LIMITS }).returning();
+  const [acc] = await db.insert(linkedinAccounts).values({ userId: me.id, name: "Testkonto", senderName: "Max Mustermann", limits: LIMIT_PRESETS.neu.limits }).returning();
+  const [otherAcc] = await db.insert(linkedinAccounts).values({ userId: other.id, name: "Testkollege", senderName: "Erika Beispiel", limits: LIMIT_PRESETS.neu.limits }).returning();
 
   const camps = await db.insert(campaigns).values([
     { accountId: acc.id, ...TEMPLATES.maschinenbau, weekdays: [...TEMPLATES.maschinenbau.weekdays], settings: DEFAULT_CAMPAIGN_SETTINGS, searchUrls: ["https://www.linkedin.com/search/results/people/?keywords=maschinenbau%20gesch%C3%A4ftsf%C3%BChrer"] },

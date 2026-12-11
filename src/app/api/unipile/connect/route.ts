@@ -12,9 +12,8 @@ export async function GET() {
   const appUrl = process.env.APP_URL;
   if (!account || !unipileConfigured() || !appUrl) redirect("/einstellungen?unipile=nicht-eingerichtet");
   const url = await createHostedAuthLink({
-    name: sign(String(account.id)),
-    notifyUrl: `${appUrl}/api/unipile/notify`,
-    successUrl: `${appUrl}/einstellungen?unipile=verbunden`,
+    state: sign(String(account.id)),
+    redirectUri: `${appUrl}/api/unipile/callback`,
     reconnectAccountId: account.unipileAccountId,
   });
   redirect(url);

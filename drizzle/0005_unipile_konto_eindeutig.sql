@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "linkedin_accounts_unipile_uq" ON "linkedin_accounts" USING btree ("unipile_account_id");

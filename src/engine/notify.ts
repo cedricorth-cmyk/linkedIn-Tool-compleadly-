@@ -22,3 +22,14 @@ export async function sendMail(to: string, subject: string, text: string): Promi
   await transport.sendMail({ from: process.env.SMTP_FROM, to, subject, text });
   return "email";
 }
+
+/** Was in den Einstellungen angezeigt wird (ohne Passwort) */
+export function mailInfo() {
+  return {
+    configured: mailConfigured(),
+    host: process.env.SMTP_HOST || null,
+    port: Number(process.env.SMTP_PORT ?? 587),
+    from: process.env.SMTP_FROM || null,
+    user: process.env.SMTP_USER ? true : false,
+  };
+}

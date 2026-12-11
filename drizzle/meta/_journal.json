@@ -36,6 +36,62 @@
       "when": 1796899867392,
       "tag": "0004_inmail",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796980885865,
+      "tag": "0005_unipile_konto_eindeutig",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796984059648,
+      "tag": "0006_linkedin_abo",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796992201794,
+      "tag": "0007_claude_zugang",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796994983028,
+      "tag": "0008_probelauf_freigabe",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796996742488,
+      "tag": "0009_zielgruppen",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797006001737,
+      "tag": "0010_lead_notiz",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797018614380,
+      "tag": "0011_lead_zielgruppe",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797021474755,
+      "tag": "0012_lauf_nur_funktion",
+      "breakpoints": true
     }
   ]
 }

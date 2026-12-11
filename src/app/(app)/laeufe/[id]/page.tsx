@@ -5,7 +5,13 @@ import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { fmtDateTime } from "@/lib/format";
 import { RUN_STATUS, SUMMARY_LABEL } from "@/lib/run-labels";
-import { dryRunCampaign } from "../../actions";
+import { dryRunCampaign, runApprovedProbe } from "../../actions";
+import { PROBE_MAX_AGE_MIN } from "@/engine/approved";
+
+/** Probelauf jung genug, um ihn genau so auszuführen? */
+function isFresh(at: Date) {
+  return Date.now() - at.getTime() <= PROBE_MAX_AGE_MIN * 60_000;
+}
 
 export default async function RunPage({ params }: PageProps<"/laeufe/[id]">) {
   const user = await requireUser();
@@ -19,6 +25,8 @@ export default async function RunPage({ params }: PageProps<"/laeufe/[id]">) {
   const [label, cls] = RUN_STATUS[r.status];
   const actions = (r.details ?? []).filter((a) => a.action !== "Text");
   const texts = (r.details ?? []).filter((a) => a.action === "Text");
+  const people = r.approval?.profiles ?? [];
+  const fresh = r.status === "probelauf" && isFresh(r.plannedAt);
 
   return (
     <div className="max-w-4xl space-y-4">
@@ -31,7 +39,9 @@ export default async function RunPage({ params }: PageProps<"/laeufe/[id]">) {
       {r.status === "probelauf" && (
         <p className="rounded-md border border-violet-200 bg-violet-50 px-3 py-2 text-sm text-violet-900">
           Probelauf: So würde ein Lauf jetzt aussehen. Es wurde nichts gesendet und nichts gespeichert.
-          Im echten Lauf kommen Pausen zwischen den Aktionen dazu. Profilbesucher und neue Suchtreffer fragt der Probelauf bei echtem LinkedIn nicht ab.
+          Im echten Lauf kommen Pausen zwischen den Aktionen dazu. Ist das Konto verbunden, liest der Probelauf echte Daten
+          (Profilbesucher, Suche, offene Einladungen). Ein normaler Lauf sucht neu und kann deshalb andere Personen treffen.
+          Mit „Genau so echt ausführen“ bearbeitet der Lauf nur die unten gelisteten Personen.
         </p>
       )}
       {r.error && <p className="text-sm text-red-700">{r.error}</p>}
@@ -64,10 +74,34 @@ export default async function RunPage({ params }: PageProps<"/laeufe/[id]">) {
           ))}
         </div>
       )}
+      {people.length > 0 && (
+        <div className="card">
+          <p className="label">{r.status === "probelauf" ? "Diese Personen würde der Lauf bearbeiten" : `Nur diese Personen (aus Probelauf #${r.approval!.fromRunId})`}</p>
+          <ul className="mt-1 space-y-1 text-sm">
+            {people.map((p) => (
+              <li key={p.providerId}>
+                <a href={p.profileUrl} target="_blank" rel="noreferrer" className="underline">{p.firstName} {p.lastName}</a>
+                {p.headline && <span className="text-slate-500">, {p.headline}</span>}
+                {p.source === "profilbesucher" && <span className="text-slate-500"> (Profilbesucher)</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {r.status === "probelauf" && (
-        <form action={dryRunCampaign.bind(null, r.campaignId)}>
-          <button className="btn-secondary">Probelauf wiederholen</button>
-        </form>
+        <div className="flex flex-wrap gap-2">
+          {fresh && people.length > 0 && (
+            <form action={runApprovedProbe.bind(null, r.id)}>
+              <button className="btn-primary">Genau so echt ausführen</button>
+            </form>
+          )}
+          <form action={dryRunCampaign.bind(null, r.campaignId)}>
+            <button className="btn-secondary">Probelauf wiederholen</button>
+          </form>
+        </div>
+      )}
+      {r.status === "probelauf" && !fresh && people.length > 0 && (
+        <p className="text-xs text-slate-500">Älter als {PROBE_MAX_AGE_MIN} Minuten: Bitte Probelauf wiederholen, um ihn genau so auszuführen.</p>
       )}
     </div>
   );
