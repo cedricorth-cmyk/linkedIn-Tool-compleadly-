@@ -1,6 +1,7 @@
 "use server";
 
 import { parseWords } from "@/engine/filters";
+import { DEFAULT_ORDER, MAX_STEPS, isStepKey, stepOrder } from "@/lib/step-order";
 import { AUTO_FNS } from "@/lib/auto-limits";
 import type { AutoFn } from "@/db/schema";
 import { saveWeeklyPrefs } from "@/engine/weekly";
@@ -776,4 +777,26 @@ export async function sendReply(leadId: number, _prev: FormState, formData: Form
   }
   revalidatePath("/antworten");
   return { ok: provider.live ? "Gesendet." : "Gesendet (Simulation, nicht an LinkedIn)." };
+}
+
+/* ---------- Reihenfolge der Schritte ---------- */
+
+export async function editStepOrder(campaignId: number, formData: FormData) {
+  const user = await requireUser();
+  const campaign = await ownCampaign(user.id, campaignId);
+  const order: string[] = stepOrder(campaign.settings);
+  const op = String(formData.get("op") ?? "");
+  const i = Number(formData.get("index"));
+  if (op === "up" && i > 0 && i < order.length) [order[i - 1], order[i]] = [order[i], order[i - 1]];
+  else if (op === "down" && i >= 0 && i < order.length - 1) [order[i + 1], order[i]] = [order[i], order[i + 1]];
+  else if (op === "remove" && i >= 0 && i < order.length && order.length > 1) order.splice(i, 1);
+  else if (op === "add") {
+    const fn = String(formData.get("fn") ?? "");
+    if (!isStepKey(fn) || order.length >= MAX_STEPS) return;
+    order.push(fn);
+  } else if (op === "reset") order.splice(0, order.length, ...DEFAULT_ORDER);
+  else return;
+  await db.update(campaigns).set({ settings: { ...campaign.settings, order } }).where(eq(campaigns.id, campaignId));
+  await addLog({ accountId: campaign.accountId, campaignId, action: "Reihenfolge geändert", detail: order.join(" → ") });
+  revalidatePath(`/kampagnen/${campaignId}`, "layout");
 }

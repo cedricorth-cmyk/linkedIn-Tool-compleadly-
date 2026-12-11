@@ -129,3 +129,22 @@ describe("Automatisches Tageslimit", () => {
     expect(rows.filter((r) => r.visitedAt).length).toBe(4);
   });
 });
+
+describe("Reihenfolge der Schritte", () => {
+  it("kürzt weitere Durchgänge um das Erledigte", async () => {
+    const { reduceForRepeat, stepOrder } = await import("@/lib/step-order");
+    expect(stepOrder({})[0]).toBe("profilbesucher");
+    expect(stepOrder({ order: ["zurueckziehen", "quatsch", "besuchen"] })).toEqual(["zurueckziehen", "besuchen"]);
+    const s = { visitFollow: { min: 3, max: 5 } } as never;
+    expect((reduceForRepeat("besuchen", s, 4) as { visitFollow: unknown }).visitFollow).toEqual({ min: 0, max: 1 });
+  });
+
+  it("führt doppelte Funktionen nur bis zum gemeinsamen Limit aus", async () => {
+    const { account, campaign } = await setup({ settings: { ...OFF, skipWithoutPhoto: false, visitFollow: { min: 3, max: 3 }, order: ["besuchen", "besuchen"] } });
+    await db.update(campaigns).set({ searchUrls: [] }).where(eq(campaigns.id, campaign.id));
+    for (const i of [1, 2, 3, 4, 5, 6]) await addLead(account.id, campaign.id, i, {});
+    await run(account.id, campaign.id);
+    const rows = await db.select().from(leads);
+    expect(rows.filter((r) => r.visitedAt).length).toBe(3);
+  });
+});

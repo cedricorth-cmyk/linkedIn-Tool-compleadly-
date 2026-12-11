@@ -95,6 +95,8 @@ export type CampaignSettings = {
   inmail?: { max: number };
   /** Erweiterte Einstellungen wie in CompLeadly (alle optional, fehlend = aus) */
   advanced?: CampaignAdvanced;
+  /** Reihenfolge der Schritte je Lauf, Funktionen dürfen mehrfach vorkommen; fehlend = Standard */
+  order?: string[];
   /** Tageslimit automatisch aus den Konto-Limits (wie „Vorgegeben“ in CompLeadly); fehlend = von Hand */
   auto?: Partial<Record<AutoFn, boolean>>;
 };
