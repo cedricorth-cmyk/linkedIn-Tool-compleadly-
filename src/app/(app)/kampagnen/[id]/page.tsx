@@ -40,7 +40,10 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
     { name: "Unternehmensseiten folgen", Icon: Building2, max: s.followCompany?.max ?? 0, done: t("Unternehmensseite gefolgt") },
   ].filter((x, i) => i !== 0);
   const active = steps.filter((x) => x.max > 0);
-  const actionsToday = todayByAction.filter((x) => x.action !== "Lauf gestartet" && x.action !== "Lauf beendet").reduce((a, x) => a + x.n, 0);
+  // Nur echte LinkedIn-Aktionen zählen, keine Verwaltungseinträge wie „Kampagne angelegt“
+  const LINKEDIN_ACTIONS = new Set(["Profil besucht", "Gefolgt", "InMail gesendet", "Einladung gesendet", "Einladung zurückgezogen",
+    "Nachricht 1 gesendet", "Nachricht 2 gesendet", "Beitrag geliked", "Unternehmensseite gefolgt"]);
+  const actionsToday = todayByAction.filter((x) => LINKEDIN_ACTIONS.has(x.action)).reduce((a, x) => a + x.n, 0);
   const planToday = active.reduce((a, x) => a + x.max, 0);
   const progress = Math.min(100, Math.round((actionsToday / Math.max(1, planToday)) * 100));
   const tiles = [

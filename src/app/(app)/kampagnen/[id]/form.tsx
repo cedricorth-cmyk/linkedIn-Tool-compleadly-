@@ -110,7 +110,7 @@ export function CampaignForm({ campaign, senderName }: { campaign: Campaign; sen
           Besuchte Personen mit offenem Profil bekommen eine InMail statt einer Einladung (frühestens 2 Std. nach dem Besuch). Antwortet jemand, stoppt alles wie bei Nachrichten. Text unten bei „Nachrichten“.
         </p>
         <p className="text-xs text-slate-500">
-          Liken: neuester eigener Beitrag (höchstens 60 Tage alt), je Person einmal. Unternehmensseiten folgen bietet Unipile derzeit nicht an; im echten Betrieb wird der Schritt übersprungen und im Protokoll vermerkt.
+          Liken: neuester eigener Beitrag (höchstens 60 Tage alt), je Person einmal. Unternehmensseiten folgen: die aktuelle Firma besuchter Kontakte, je Firma einmal.
         </p>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" name="skipWithoutPhoto" defaultChecked={s.skipWithoutPhoto} />
