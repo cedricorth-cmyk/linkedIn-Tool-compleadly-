@@ -4,6 +4,7 @@
  * Gibt nur Zähler und Statuswerte aus, keine Schlüssel.
  */
 import "dotenv/config";
+import { expandSearchUrls } from "../src/lib/search-url";
 import { eq, isNotNull } from "drizzle-orm";
 import { db, schema } from "../src/db";
 import { UnipileProvider, getAccount, unipileConfigured, unipileGet, unipilePost } from "../src/engine/unipile";
@@ -63,7 +64,7 @@ async function main() {
   });
   const camps = await db.select().from(schema.campaigns).where(eq(schema.campaigns.accountId, account.id));
   for (const c of camps) {
-    for (const url of c.searchUrls ?? []) {
+    for (const url of expandSearchUrls(c.searchUrls ?? [])) {
       await step(`Suche „${c.name}“ (erste Seite)`, async () => {
         const r = await p.search(url, null);
         const raw = await unipilePost(`/${acc}/linkedin/search`, { url });

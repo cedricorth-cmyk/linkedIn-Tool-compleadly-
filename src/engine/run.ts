@@ -20,6 +20,7 @@ import { guessGender } from "./gender";
 import { DEFAULT_WITHDRAW_PER_DAY, capByWeek, delaySeconds, pickCount, remainingBudget, type DailyBudget } from "./limits";
 import { countKindSince, log, usedSince } from "./log";
 import { nameKey, profileUrlFor } from "./profile";
+import { expandSearchUrls } from "@/lib/search-url";
 import { ProviderError, type LinkedInProvider, type Profile } from "./provider";
 import type { Rng } from "./rng";
 import { berlinDay, berlinTime, startOfBerlinDay } from "./time";
@@ -336,16 +337,17 @@ async function stepVisitAndFollow(ctx: Ctx) {
  */
 async function fillFromSearch(ctx: Ctx, needed: number) {
   const c = ctx.campaign;
-  if (c.searchUrls.length === 0) return;
+  const urls = expandSearchUrls(c.searchUrls);
+  if (urls.length === 0) return;
   for (let page = 0; page < 3; page++) {
     const open = await db.select({ id: leads.id }).from(leads)
       .where(and(eq(leads.campaignId, c.id), eq(leads.status, "neu"), isNull(leads.skipReason))).limit(needed);
     if (open.length >= needed) return;
-    if (c.searchExhaustedAt || c.searchIndex >= c.searchUrls.length) {
+    if (c.searchExhaustedAt || c.searchIndex >= urls.length) {
       return note(ctx, "exhausted", `Zielgruppe ${c.name} ist ausgeschöpft. Bitte neue Suchlinks eintragen oder Leads importieren.`);
     }
     await checkpoint(ctx);
-    const url = c.searchUrls[c.searchIndex];
+    const url = urls[c.searchIndex];
     const res = await guarded(ctx, () => ctx.deps.provider.search(url, c.searchCursor));
     for (const p of res.profiles) {
       if (await isBlocked(ctx.account.id, p)) continue;
@@ -355,7 +357,7 @@ async function fillFromSearch(ctx: Ctx, needed: number) {
     if (done) {
       c.searchIndex += 1;
       c.searchCursor = null;
-      if (c.searchIndex >= c.searchUrls.length) c.searchExhaustedAt = ctx.deps.now();
+      if (c.searchIndex >= urls.length) c.searchExhaustedAt = ctx.deps.now();
     } else {
       c.searchCursor = res.cursor;
     }
