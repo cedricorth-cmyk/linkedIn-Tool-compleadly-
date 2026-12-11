@@ -3,7 +3,7 @@ import { count } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { activeAccount } from "@/lib/access";
-import { NavLinks } from "@/components/nav-links";
+import { NavLinks, NavTabs } from "@/components/nav-links";
 import { ProfileMenu } from "@/components/profile-menu";
 import { LegalLinks } from "@/components/legal-links";
 import { isLive } from "@/engine/providers";
@@ -61,6 +61,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           <ProfileMenu name={user.name} email={user.email} initials={initials} isAdmin={user.isAdmin} logout={logout} />
         </div>
       </header>
+      <NavTabs openReplies={openReplies} />
       <div className="flex flex-1 flex-col md:flex-row">
         <aside className="hidden flex-col gap-4 bg-navy p-4 text-white md:flex md:w-60">
           <NavLinks openReplies={openReplies} />

@@ -39,3 +39,27 @@ export function NavLinks({ openReplies }: { openReplies: number }) {
     </nav>
   );
 }
+
+/** Handy: die fünf Hauptseiten als Reiter unter der Kopfzeile (wischbar, falls zu schmal) */
+export function NavTabs({ openReplies }: { openReplies: number }) {
+  const path = usePathname();
+  return (
+    <nav className="sticky top-[57px] z-20 flex overflow-x-auto border-b border-slate-200 bg-white md:hidden" aria-label="Hauptseiten">
+      {LINKS.map((l) => {
+        const active = l.href === "/" ? path === "/" : path.startsWith(l.href);
+        return (
+          <Link
+            key={l.href}
+            href={l.href}
+            className={`relative flex flex-1 shrink-0 items-center justify-center gap-1 whitespace-nowrap border-b-2 px-1.5 py-2.5 text-[13px] ${active ? "border-brand font-semibold !text-brand" : "border-transparent !text-slate-600"}`}
+          >
+            {l.label}
+            {l.href === "/antworten" && openReplies > 0 && (
+              <span className="rounded-full bg-orange-500 px-1.5 text-[10px] font-bold text-white">{openReplies}</span>
+            )}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}

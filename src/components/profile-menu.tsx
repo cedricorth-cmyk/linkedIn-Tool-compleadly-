@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
-import { Ban, Bot, LayoutDashboard, MessageSquare, Target, Users, Workflow, ChevronDown, CreditCard, KeyRound, LifeBuoy, LogOut, PlayCircle, ScrollText, Settings, Shield, UserRound } from "lucide-react";
+import { Ban, Bot, ChevronDown, CreditCard, KeyRound, LifeBuoy, LogOut, PlayCircle, ScrollText, Settings, Shield, UserRound } from "lucide-react";
 
 /** Profilmenü hinter dem Namenskürzel oben rechts */
 export function ProfileMenu({ name, email, initials, isAdmin, logout }: {
@@ -23,14 +23,7 @@ export function ProfileMenu({ name, email, initials, isAdmin, logout }: {
     return () => document.removeEventListener("click", close);
   }, []);
 
-  // Am Handy gibt es keine Leiste: dort stehen auch die Hauptseiten hier (am Computer links in der Seitenleiste)
-  const main = [
-    { href: "/", label: "Übersicht", Icon: LayoutDashboard },
-    { href: "/kampagnen", label: "Kampagnen", Icon: Workflow },
-    { href: "/zielgruppen", label: "Zielgruppen", Icon: Target },
-    { href: "/leads", label: "Leads", Icon: Users },
-    { href: "/antworten", label: "Antworten", Icon: MessageSquare },
-  ];
+  // Hauptseiten: am Handy als Reiter unter der Kopfzeile, am Computer links in der Seitenleiste
   const groups = [
     [
       { href: "/laeufe", label: "Läufe", Icon: PlayCircle },
@@ -62,13 +55,6 @@ export function ProfileMenu({ name, email, initials, isAdmin, logout }: {
           <p className="text-sm font-semibold">{name}</p>
           <p className="truncate text-xs text-slate-500">{email}</p>
         </div>
-        <nav className="border-b border-slate-100 py-1 md:hidden">
-          {main.map(({ href, label, Icon }) => (
-            <Link key={href} href={href} className={`flex items-center gap-3 px-4 py-2 text-sm hover:bg-slate-50 ${(href === "/" ? path === "/" : path.startsWith(href)) ? "font-semibold !text-brand" : "!text-slate-700"}`}>
-              <Icon size={16} className="text-slate-500" aria-hidden /> {label}
-            </Link>
-          ))}
-        </nav>
         {groups.map((items, i) => (
           <nav key={i} className="border-b border-slate-100 py-1">
             {items.map(({ href, label, Icon }) => (
