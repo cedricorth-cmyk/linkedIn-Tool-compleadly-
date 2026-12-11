@@ -16,6 +16,7 @@ import { db, schema } from "@/db";
 import type { Campaign, Lead, LinkedinAccount } from "@/db/schema";
 import { renderMessage } from "@/lib/salutation";
 import { autoPause, handleIncomingMessage, syncRelations } from "./events";
+import { acceptanceWatch, loggedSince, openInvites, OPEN_INVITES_MAX } from "./health";
 import { guessGender } from "./gender";
 import { DEFAULT_WITHDRAW_PER_DAY, capByWeek, delaySeconds, pickCount, remainingBudget, type DailyBudget } from "./limits";
 import { countKindSince, log, usedSince } from "./log";
@@ -96,6 +97,24 @@ export async function executeRun(runId: number, deps: RunDeps): Promise<RunResul
   // Wochenlimit für Einladungen (rollierende 7 Tage, wie LinkedIn zählt)
   const usedWeek = await usedSince(account.id, new Date(now().getTime() - 7 * 86400_000));
   budget.invites = capByWeek(budget.invites, account.limits.invitesPerWeek, usedWeek.invites);
+
+  // Frühwarnung: Annahmequote eingebrochen? Dann gelten ab sofort die halbierten Werte
+  if (await acceptanceWatch(account, now())) {
+    const [fresh] = await db.select().from(linkedinAccounts).where(eq(linkedinAccounts.id, account.id));
+    const b = remainingBudget(fresh.limits, fresh.rampStartedAt, now(), caps, await usedSince(account.id, startOfBerlinDay(now())));
+    budget.invites = Math.min(budget.invites, b.invites);
+    budget.visits = Math.min(budget.visits, b.visits);
+    budget.messages = Math.min(budget.messages, b.messages);
+  }
+  // Höchstens 200 offene Einladungen (CompLeadly-Sicherheitsregel), sonst heute keine neuen
+  const open = await openInvites(account.id);
+  if (open >= OPEN_INVITES_MAX && budget.invites > 0) {
+    budget.invites = 0;
+    if (!(await loggedSince(account.id, "Zu viele offene Einladungen", startOfBerlinDay(now())))) {
+      await log({ accountId: account.id, campaignId: campaign.id, level: "warnung", action: "Zu viele offene Einladungen",
+        detail: `${open} offen (Grenze ${OPEN_INVITES_MAX}). Heute keine neuen Einladungen, alte werden zurückgezogen.` });
+    }
+  }
 
   const ctx: Ctx = { account, campaign, deps, budget, summary, run, windowEnd, notes: new Set() };
 

@@ -166,8 +166,11 @@ export async function autoPause(account: LinkedinAccount, reason: string, rng: R
   }
   const [user] = await db.select().from(users).where(eq(users.id, account.userId));
   if (user) {
+    const app = (process.env.APP_URL ?? "").replace(/\/$/, "");
+    const reconnect = current?.status === "getrennt" && app
+      ? `\nDie Verbindung zu LinkedIn ist getrennt. Nach Schritt 1 bis 3 hier neu verbinden:\n${app}/einstellungen\n` : "";
     await sendMail(user.email, `LinkedIn-Outreach pausiert: ${account.name}`,
-      `Hallo ${user.name},\n\ndas Konto "${account.name}" wurde automatisch pausiert (${nth}).\n\nGrund: ${reason}\nPause bis: ${fmtBerlin(until)}\n\nSo geht es weiter:\n${RECOVERY_STEPS}\n\nFortsetzen geht in der App unter Übersicht. Bitte erst, wenn LinkedIn wieder normal läuft.\n`,
+      `Hallo ${user.name},\n\ndas Konto "${account.name}" wurde automatisch pausiert (${nth}).\n\nGrund: ${reason}\nPause bis: ${fmtBerlin(until)}\n\nSo geht es weiter:\n${RECOVERY_STEPS}\n${reconnect}\nFortsetzen geht in der App unter Übersicht. Bitte erst, wenn LinkedIn wieder normal läuft.\n`,
     ).catch(async (e) => log({ accountId: account.id, level: "fehler", action: "Meldung nicht zugestellt", detail: (e as Error).message }));
   }
   return until;
