@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { autoLimit } from "@/lib/auto-limits";
+import { DEFAULT_WITHDRAW_PER_DAY, todaysLimits } from "@/engine/limits";
 import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
@@ -27,7 +29,8 @@ export default async function CampaignFunctionPage({ params }: PageProps<"/kampa
         <span className="grid size-11 place-items-center rounded-xl bg-brand-soft text-brand"><f.Icon size={20} /></span>
         <h1 className="h1 mb-0">{f.name}</h1>
       </div>
-      <FunctionForm campaign={campaign} senderName={account.senderName} fn={fn} audiences={audiences} />
+      <FunctionForm campaign={campaign} senderName={account.senderName} fn={fn} audiences={audiences}
+        autoToday={autoLimit(fn, { ...campaign.settings, auto: { ...campaign.settings.auto, [fn]: true } }, todaysLimits(account.limits, account.rampStartedAt, new Date()), account.limits.withdrawPerDay ?? DEFAULT_WITHDRAW_PER_DAY)} />
     </div>
   );
 }

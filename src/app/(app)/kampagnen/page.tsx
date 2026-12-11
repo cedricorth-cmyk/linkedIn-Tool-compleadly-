@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { autoLimit } from "@/lib/auto-limits";
+import { DEFAULT_WITHDRAW_PER_DAY, todaysLimits } from "@/engine/limits";
 import { and, count, desc, eq, gte, sql } from "drizzle-orm";
 import { CalendarDays, FlaskConical, Pencil, Play, Plus, Power, Send } from "lucide-react";
 import { db, schema } from "@/db";
@@ -34,6 +36,8 @@ export default async function CampaignsPage() {
   const stats = new Map(counts.map((c) => [c.id, c]));
   const done = new Map(today.map((t) => [t.id, t.n]));
   const lastAt = new Map(last.map((l) => [l.id, new Date(l.at)]));
+  const todayLimits = todaysLimits(account.limits, account.rampStartedAt, new Date());
+  const withdrawPerDay = account.limits.withdrawPerDay ?? DEFAULT_WITHDRAW_PER_DAY;
   const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}\u00a0%` : "–");
 
   return (
@@ -70,7 +74,9 @@ export default async function CampaignsPage() {
             {rows.map((c) => {
               const k = stats.get(c.id);
               const s = c.settings;
-              const plan = s.visitorInvites.max + s.visitFollow.max + s.invites.max + s.withdraw.max + s.message1.max + s.message2.max + (s.inmail?.max ?? 0);
+              const lim = (fn: string, manual: number) => autoLimit(fn, s, todayLimits, withdrawPerDay) ?? manual;
+              const plan = s.visitorInvites.max + lim("besuchen", s.visitFollow.max) + lim("einladen", s.invites.max) + lim("zurueckziehen", s.withdraw.max)
+                + lim("nachricht1", s.message1.max) + lim("nachricht2", s.message2.max) + (s.inmail?.max ?? 0);
               const progress = Math.min(100, Math.round(((done.get(c.id) ?? 0) / Math.max(1, plan)) * 100));
               const at = lastAt.get(c.id);
               return (
