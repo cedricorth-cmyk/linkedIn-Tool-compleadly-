@@ -22,6 +22,7 @@ Auf Wunsch vorerst **nicht** enthalten: HubSpot-Übergabe und Montagsmeldung.
 - Kalender (Kampagnen › Kalender): Woche mit Zeitleiste 6–22 Uhr (Handy: Liste je Tag) und Monat, Farben je Kampagne, ausgeführte Aktionen je Tag, Überschneidungen rot, Pause gelb.
 - Tageslimit je Funktion „Automatisch“ oder „Von Hand“ (Besuchen, Vernetzen, Zurückziehen, Nachricht 1/2). Automatisch = Konto-Limit von heute (steigt mit der Rampe); Besuchen = Einladungsziel + 5. Bestehende Kampagnen bleiben „Von Hand“.
 - Wochenbericht je Nutzer (Standard Mo 14:30, in Einstellungen änderbar/abschaltbar): sauber oder „bitte ansehen“, Aktionen 7 Tage mit Vorwoche, Läufe, Warnungen. Per Mail, sobald SMTP eingerichtet ist, sonst im Protokoll. Vorschau: /einstellungen/wochenbericht.
+- Posteingang (Antworten): Chatliste mit Filtern Offen/Alle/Erledigt und Suche, Verlauf, Antwort von Hand zweistufig senden (zählt aufs Nachrichtenlimit, nie an Gesperrte, nicht bei Pause/Not-Aus), Infos zur Person. Ohne KI-Vorschläge.
 - Platzhalter `{{anrede}}`, `{{vorname}}`, `{{nachname}}`, `{{firma}}`, `{{absender}}` mit Live-Vorschau
 - Zielgruppe: mehrere LinkedIn-Suchlinks je Kampagne (werden nacheinander abgearbeitet), dazu Lead-Import per CSV. Dubletten und Gesperrte werden übersprungen.
 - Ablauf je Lauf: Profilbesucher einladen, Besuchen und Folgen, **InMails an offene Profile**, Einladungen, Zurückziehen, Nachricht 1, Nachricht 2, **Beiträge liken**, **Unternehmensseiten folgen**

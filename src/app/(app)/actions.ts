@@ -22,6 +22,8 @@ import { DEFAULT_ACCOUNT_LIMITS, DEFAULT_CAMPAIGN_SETTINGS, PLAN_LABEL } from "@
 import { addToBlocklist, handleAccountStatus, handleIncomingMessage } from "@/engine/events";
 import { normalizeProfileUrl, publicIdFromUrl } from "@/engine/profile";
 import { isBlocked, planManualRun } from "@/engine/run";
+import { providerFor } from "@/engine/providers";
+import { killSwitch } from "@/engine/settings";
 import { guessGender } from "@/engine/gender";
 import { dryRun } from "@/engine/dryrun";
 import { PROBE_MAX_AGE_MIN } from "@/engine/approved";
@@ -748,4 +750,30 @@ export async function saveWeeklySettings(_prev: FormState, formData: FormData): 
   await saveWeeklyPrefs(user.id, { on: formData.get("on") === "on", weekday, time });
   revalidatePath("/einstellungen");
   return { ok: "Gespeichert." };
+}
+
+/* ---------- Posteingang: Antwort von Hand senden ---------- */
+
+export async function sendReply(leadId: number, _prev: FormState, formData: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const lead = await ownLead(user.id, leadId);
+  const account = await ownAccount(user.id, lead.accountId);
+  const text = String(formData.get("text") ?? "").trim();
+  if (!text) return { error: "Bitte einen Text eingeben." };
+  if (text.length > 8000) return { error: "Der Text ist zu lang (höchstens 8000 Zeichen)." };
+  if (lead.status === "gesperrt" || await isBlocked(account.id, lead)) return { error: "Diese Person steht auf der Sperrliste und wird nicht angeschrieben." };
+  if (await killSwitch()) return { error: "Not-Aus ist aktiv. Nichts wird gesendet." };
+  if (account.paused) return { error: "Das Konto ist pausiert. Erst fortsetzen, dann senden." };
+  if (!lead.providerId) return { error: "Für diese Person fehlt die LinkedIn-ID, bitte auf LinkedIn direkt antworten." };
+  const provider = providerFor(account);
+  try {
+    const r = await provider.sendMessage(lead.providerId, lead.chatId, text);
+    await db.insert(schema.messages).values({ leadId, direction: "raus", kind: "manuell", body: text, externalId: r.messageId });
+    await db.update(schema.leads).set({ chatId: r.chatId, replyHandledAt: new Date() }).where(eq(schema.leads.id, leadId));
+    await addLog({ accountId: account.id, campaignId: lead.campaignId, leadId, kind: "nachricht", action: "Antwort gesendet", detail: `${lead.firstName} ${lead.lastName}${provider.live ? "" : " (Simulation)"}` });
+  } catch (e) {
+    return { error: `Senden fehlgeschlagen: ${(e as Error).message}` };
+  }
+  revalidatePath("/antworten");
+  return { ok: provider.live ? "Gesendet." : "Gesendet (Simulation, nicht an LinkedIn)." };
 }
