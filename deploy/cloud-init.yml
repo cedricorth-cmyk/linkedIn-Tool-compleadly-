@@ -9,6 +9,9 @@ packages:
   - ufw
   - fail2ban
   - unattended-upgrades
+swap:
+  filename: /swapfile
+  size: 2G
 runcmd:
   - curl -fsSL https://get.docker.com | sh
   - ufw allow OpenSSH
@@ -19,6 +22,7 @@ runcmd:
   - mkdir -p /opt/linkedin
   - timedatectl set-timezone Europe/Berlin
   # Schlüssel für GitHub (nur lesen) erzeugen; den öffentlichen Teil als Deploy Key im Repo eintragen
+  - mkdir -p /root/.ssh && chmod 700 /root/.ssh
   - ssh-keygen -t ed25519 -N "" -C "linkedin-tool-server" -f /root/.ssh/github_deploy
   - printf 'Host github.com\n  IdentityFile /root/.ssh/github_deploy\n  StrictHostKeyChecking accept-new\n' >> /root/.ssh/config
 final_message: "Server bereit. Deploy Key: cat /root/.ssh/github_deploy.pub"
