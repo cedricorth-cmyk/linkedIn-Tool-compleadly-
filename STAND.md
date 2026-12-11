@@ -7,7 +7,7 @@ _Zuletzt aktualisiert: 11.12.2026_
 1. **Klickbare Version mit Testdaten**: fertig
 2. **Ablaufsteuerung für beliebige Konten**: fertig, läuft gegen das simulierte LinkedIn
 3. **Ausbau bis „bereit für Server und Unipile“**: fertig (siehe unten)
-4. Server buchen und Unipile-Test nur mit Cedrics Konto: vorbereitet, Anleitung in `START-HEUTE.md`, Buchung durch Cedric. Stand 11.12.: Server CX23 Helsinki gebucht (5.222.96.54), DNS linkedin.orthxbizai.com bei Wix gesetzt, Unipile-Konto angelegt; `deploy/cloud-init.yml` richtet den Server beim ersten Start ein
+4. Server buchen und Unipile-Test nur mit Cedrics Konto: vorbereitet, Anleitung in `START-HEUTE.md`, Buchung durch Cedric. Stand 11.12.: feste IP 5.222.96.54 (Helsinki), Server wird mit SSH-Schlüssel neu angelegt, sobald CX23 wieder frei ist; DNS linkedin.orthxbizai.com bei Wix gesetzt; Unipile-Konto (Dashboard V2) angelegt, Code auf **Unipile API v2** umgestellt (Hosted Auth mit Rückleitung, signierte Webhooks); `deploy/cloud-init.yml` richtet den Server beim ersten Start ein
 5. Weitere Konten: offen
 
 Auf Wunsch vorerst **nicht** enthalten: HubSpot-Übergabe und Montagsmeldung.
@@ -34,12 +34,13 @@ Auf Wunsch vorerst **nicht** enthalten: HubSpot-Übergabe und Montagsmeldung.
 
 ## Beim Unipile-Test zu prüfen
 
-- Profilbesucher: Endpunkt laut Unipile-Blog, ohne LinkedIn Premium eingeschränkt
-- Folgen von Personen und Unternehmensseiten: kein Endpunkt bei Unipile. Das Tool überspringt den Schritt und vermerkt es im Protokoll.
+- Profilbesucher: v2-Endpunkt `linkedin/analytics/profile-views`, ohne LinkedIn Premium eingeschränkt
+- Folgen von Personen: v2-Endpunkt `users/me/follow/{id}` (eingebaut). Unternehmensseiten folgen: bei Unipile nicht vorhanden, das Tool überspringt den Schritt und vermerkt es im Protokoll.
+- Einladungen zurückziehen: v2 `relation-requests/{id}/cancel` (eingebaut)
 - Liken: GET Beiträge, dann Reaktion mit `social_id` (laut Doku)
 - InMail: neuer Chat mit `linkedin[inmail]=true`, braucht Premium. Feldnamen für „offenes Profil“ und Betreff prüfen.
-- Ob ein Profilabruf mit `notify=true` als Besuch zählt
-- Felder des Webhooks „new relation“; zur Sicherheit gleicht das Tool alle 3 bis 6 Std. ab
+- Ob der Besuch über `visit-profile` (notify_visit_token) bei der Person als Besuch erscheint
+- Verzögerung des Webhooks `relation.new` (v1: bis 8 Std.); zur Sicherheit gleicht das Tool alle 3 bis 6 Std. ab
 
 ## Später
 

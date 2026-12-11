@@ -5,7 +5,7 @@ Reihenfolge und Testplan für heute: siehe `START-HEUTE.md`.
 Erst ausführen, wenn Server **und** Kosten freigegeben sind. Bis dahin läuft alles lokal im Simulationsmodus.
 
 ## 1. Server
-- Gebucht 11.12.2026: Hetzner Cloud **CX23 in Helsinki** (2 vCPU, 4 GB, 5,99 €/Monat), Name `linkedin-tool`, IP 5.222.96.54. CX22 gibt es nicht mehr, CX23 war in Deutschland ausverkauft. **Datenschutz:** Standort Finnland (EU), nicht Deutschland; im Verzeichnis der Verarbeitungstätigkeiten und in der Datenschutzerklärung so angeben. Der Hetzner-AVV gilt auch für Helsinki.
+- Stand 11.12.2026: Hetzner Cloud in **Helsinki**, Name `linkedin-tool`, feste IP 5.222.96.54 (Primary IP bleibt erhalten). Der erste Server wurde gelöscht, damit er mit SSH-Schlüssel neu angelegt wird. Gewünscht ist wieder **CX23** (2 vCPU, 4 GB, 5,99 €/Monat), der gerade überall ausverkauft ist; Ausweichtyp CPX12 (9,49 €). Das Formular ist ausgefüllt, Cedric bucht selbst. **Datenschutz:** Standort Finnland (EU), nicht Deutschland; im Verzeichnis der Verarbeitungstätigkeiten und in der Datenschutzerklärung so angeben. Der Hetzner-AVV gilt auch für Helsinki.
 - Abbild: Ubuntu 24.04. Beim Anlegen einen SSH-Schlüssel hinterlegen, kein Passwort-Login.
 - Unter „Cloud config“ den Inhalt von `deploy/cloud-init.yml` einfügen. Dann sind Docker, Firewall und Updates nach dem ersten Start schon eingerichtet (Schritt 3 verkürzt sich auf das Klonen).
 - Neues Hetzner-Konto: Vor dem ersten Projekt verlangt Hetzner eine Verifizierung (Kreditkarte oder Ausweis) unter accounts.hetzner.com → Verifizierung.
@@ -38,7 +38,7 @@ Pflicht:
 
 Empfohlen: `SMTP_*` (für Warnmails und „Passwort vergessen“).
 
-Für den Unipile-Test später: `UNIPILE_DSN`, `UNIPILE_API_KEY`, `UNIPILE_WEBHOOK_SECRET` (`openssl rand -hex 24`).
+Für den Unipile-Test später (API v2, Dashboard V2): `UNIPILE_API_KEY` (aus dem Unipile-Dashboard) und `UNIPILE_WEBHOOK_SECRET` (gibt Schritt 7 aus). `UNIPILE_BASE_URL` nur setzen, wenn Unipile eine andere Adresse als `https://api.unipile.com` nennt.
 
 ## 5. Starten
 ```sh
@@ -53,9 +53,10 @@ docker compose exec -e ADMIN_EMAIL=du@firma.de -e ADMIN_NAME="Vorname Nachname" 
 Danach unter `https://DOMAIN` anmelden. Unter **Verwaltung** Impressum und Datenschutz ausfüllen.
 
 ## 7. Unipile verbinden (erst nach Freigabe)
-1. In `.env` `UNIPILE_*` eintragen, `docker compose up -d`.
+1. In `.env` `UNIPILE_API_KEY` eintragen, `docker compose up -d`.
 2. Rückmeldungen (Webhooks) bei Unipile anmelden:
    `docker compose exec worker npx tsx scripts/register-webhooks.ts`
+   Die Ausgabe enthält `UNIPILE_WEBHOOK_SECRET=…`: diese Zeile in die `.env` übernehmen, dann `docker compose up -d`. Unipile signiert jede Rückmeldung damit.
 3. In der App: **Einstellungen → LinkedIn verbinden** (Anmeldung läuft bei Unipile, kein Passwort bei uns).
 4. CompLeadly für dieses Konto **ausschalten**.
 5. Erst **Probelauf**, dann `LINKEDIN_MODE=live` setzen, `docker compose up -d`, und in der App das Konto mit „FREIGEBEN“ scharf schalten.
