@@ -20,6 +20,11 @@ export async function firstTime(eventId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** Gibt ein Ereignis wieder frei, wenn seine Verarbeitung fehlgeschlagen ist */
+export async function forgetEvent(eventId: string) {
+  await db.delete(webhookEvents).where(eq(webhookEvents.id, eventId));
+}
+
 async function findLead(accountId: number, providerId: string | null, publicId?: string | null) {
   const conds = [];
   if (providerId) conds.push(eq(leads.providerId, providerId));
@@ -105,7 +110,8 @@ export async function syncRelations(account: LinkedinAccount, provider: LinkedIn
 export async function autoPause(account: LinkedinAccount, reason: string, rng: Rng, now = new Date()) {
   const hours = randInt(rng, 48, 72);
   const until = new Date(now.getTime() + hours * 3600_000);
-  await db.update(linkedinAccounts).set({ paused: true, pausedUntil: until, pauseReason: `Automatisch: ${reason}` })
+  // Nach einer Warnung von LinkedIn startet die Steigerung der Limits neu (wieder ab den Startwerten)
+  await db.update(linkedinAccounts).set({ paused: true, pausedUntil: until, pauseReason: `Automatisch: ${reason}`, rampStartedAt: until })
     .where(eq(linkedinAccounts.id, account.id));
   await db.update(runs).set({ status: "abgebrochen", finishedAt: now, error: `Auto-Pause: ${reason}` })
     .where(and(eq(runs.accountId, account.id), eq(runs.status, "geplant")));

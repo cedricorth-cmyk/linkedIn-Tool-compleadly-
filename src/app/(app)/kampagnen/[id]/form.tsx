@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import type { Campaign } from "@/db/schema";
 import { WEEKDAYS } from "@/lib/defaults";
-import { PLACEHOLDERS, renderMessage, unknownPlaceholders } from "@/lib/salutation";
+import { PLACEHOLDERS, renderMessage, textWarnings, unknownPlaceholders } from "@/lib/salutation";
 import { importLeads, saveCampaign } from "../../actions";
 
 export function LeadImportForm({ campaignId }: { campaignId: number }) {
@@ -45,6 +45,11 @@ export function CampaignForm({ campaign, senderName }: { campaign: Campaign; sen
   const s = campaign.settings;
   const lead = SAMPLES[sample];
   const unknown = [...unknownPlaceholders(m1), ...unknownPlaceholders(m2), ...unknownPlaceholders(im)];
+  const hints = [
+    ...textWarnings(m1).map((w) => `Nachricht 1: ${w}`),
+    ...textWarnings(m2).map((w) => `Nachricht 2: ${w}`),
+    ...textWarnings(im).map((w) => `InMail: ${w}`),
+  ];
 
   return (
     <form action={action} className="space-y-6">
@@ -163,6 +168,11 @@ export function CampaignForm({ campaign, senderName }: { campaign: Campaign; sen
           </div>
         </div>
         {unknown.length > 0 && <p className="text-sm text-red-600">Unbekannter Platzhalter: {unknown.join(", ")}</p>}
+        {hints.length > 0 && (
+          <ul className="list-disc pl-5 text-sm text-amber-700">
+            {hints.map((h) => <li key={h}>{h}</li>)}
+          </ul>
+        )}
       </section>
 
       <div className="flex items-center gap-3">

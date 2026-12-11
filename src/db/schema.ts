@@ -53,7 +53,10 @@ export const linkedinAccounts = pgTable("linkedin_accounts", {
   nextRelationSyncAt: timestamp("next_relation_sync_at", { withTimezone: true }),
   lastStatusMessage: text("last_status_message"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [
+  // Ein LinkedIn-Konto darf nur an einem Konto im Tool hängen (sonst doppelte Automatik)
+  uniqueIndex("linkedin_accounts_unipile_uq").on(t.unipileAccountId),
+]);
 
 export type CampaignSettings = {
   visitorInvites: { max: number };

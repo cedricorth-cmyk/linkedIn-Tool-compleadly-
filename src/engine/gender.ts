@@ -11,7 +11,7 @@ const f = new Set(FEMALE.split(/\s+/));
 
 export function guessGender(firstName: string): "m" | "w" | null {
   // Bei Doppelnamen ("Hans-Peter", "Anna Lena") zählt der erste Teil
-  const first = firstName.trim().toLowerCase().split(/[\s-]+/)[0]?.replace(/[^a-zäöüéèß]/g, "");
+  const first = firstName.trim().replace(/^(?:(?:prof|dr|dipl|ing|mag)\.?(?:-ing\.?)?\s+)+/i, "").toLowerCase().split(/[\s-]+/)[0]?.replace(/[^a-zäöüéèß]/g, "");
   if (!first) return null;
   if (m.has(first) && !f.has(first)) return "m";
   if (f.has(first) && !m.has(first)) return "w";

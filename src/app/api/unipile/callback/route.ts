@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { currentUser } from "@/lib/auth";
 import { ownAccount } from "@/lib/access";
@@ -22,6 +22,14 @@ export async function GET(req: Request) {
   if (!account) redirect("/einstellungen?unipile=fehler");
   const remote = await getAccount(unipileId).catch(() => null);
   if (!remote) redirect("/einstellungen?unipile=fehler");
+
+  // Dasselbe LinkedIn-Konto darf nicht zweimal im Tool verbunden sein (sonst läuft die Automatik doppelt)
+  const [taken] = await db.select({ id: schema.linkedinAccounts.id }).from(schema.linkedinAccounts)
+    .where(and(eq(schema.linkedinAccounts.unipileAccountId, unipileId), ne(schema.linkedinAccounts.id, account.id)));
+  if (taken) {
+    await log({ accountId: account.id, level: "warnung", action: "Verbindung abgelehnt", detail: "Dieses LinkedIn-Konto ist bereits mit einem anderen Konto im Tool verbunden." });
+    redirect("/einstellungen?unipile=doppelt");
+  }
 
   // Freigabe für echten Versand bleibt aus, bis der Nutzer sie selbst einschaltet
   await db.update(schema.linkedinAccounts)

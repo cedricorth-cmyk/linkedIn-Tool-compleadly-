@@ -35,3 +35,27 @@ describe("renderMessage", () => {
     expect(unknownPlaceholders("Hallo {{anrede}} {{anrde}}")).toEqual(["{{anrde}}"]);
   });
 });
+
+describe("Titel und Texthinweise", () => {
+  it("setzt Dr. und Prof. in die Anrede", async () => {
+    const { salutation, splitTitle } = await import("./salutation");
+    expect(salutation({ firstName: "Dr. Hans", lastName: "Müller", gender: "m" })).toBe("Herr Dr. Müller");
+    expect(salutation({ firstName: "Prof. Dr. Anna", lastName: "Schmidt", gender: "w" })).toBe("Frau Prof. Dr. Schmidt");
+    expect(salutation({ firstName: "Dipl.-Ing. Kai", lastName: "Lange", gender: "m" })).toBe("Herr Lange");
+    expect(salutation({ firstName: "Dr. Kim", lastName: "Lee", gender: null })).toBe("Dr. Kim Lee");
+    expect(salutation({ firstName: "Dr. Jens", lastName: "K.", gender: "m" })).toBe("Jens");
+    expect(splitTitle("Drago").title).toBe("");
+  });
+  it("erkennt das Geschlecht auch mit Titel", async () => {
+    const { guessGender } = await import("@/engine/gender");
+    expect(guessGender("Dr. Hans")).toBe("m");
+    expect(guessGender("Prof. Dr. Anna")).toBe("w");
+  });
+  it("warnt bei langen Texten, Links und Preisen", async () => {
+    const { textWarnings } = await import("./salutation");
+    expect(textWarnings("Hallo {{anrede}}, kurz und gut.")).toEqual([]);
+    expect(textWarnings("x".repeat(320))).toHaveLength(1);
+    expect(textWarnings("Termin: https://calendly.com/abc")[0]).toMatch(/Link/);
+    expect(textWarnings("Nur 99 € im Monat")[0]).toMatch(/Preise/);
+  });
+});

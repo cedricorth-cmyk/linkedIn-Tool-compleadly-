@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { firstTime, handleAccountStatus, handleIncomingMessage, handleNewRelation } from "@/engine/events";
+import { firstTime, forgetEvent, handleAccountStatus, handleIncomingMessage, handleNewRelation } from "@/engine/events";
 import { log } from "@/engine/log";
 import { verifyWebhookSignature } from "@/engine/unipile";
 
@@ -43,16 +43,25 @@ export async function POST(req: Request) {
   const [account] = await db.select().from(schema.linkedinAccounts).where(eq(schema.linkedinAccounts.unipileAccountId, unipileAccountId));
   if (!account) return Response.json({ ok: true, ignored: "unbekanntes Konto" });
 
+  // Ereignis-Kennung merken: Schlägt die Verarbeitung fehl, wird sie wieder freigegeben,
+  // damit Unipiles Wiederholung nicht als "schon verarbeitet" verworfen wird.
+  let marker: string | null = null;
+  const once = async (id: string) => {
+    if (!(await firstTime(id))) return false;
+    marker = id;
+    return true;
+  };
+
   try {
     if (STATUS[type]) {
       const eventId = str(body.id) ?? `${unipileAccountId}:${type}:${new Date().toISOString().slice(0, 16)}`;
-      if (await firstTime(`status:${eventId}`)) await handleAccountStatus(account, STATUS[type], Math.random);
+      if (await once(`status:${eventId}`)) await handleAccountStatus(account, STATUS[type], Math.random);
       return Response.json({ ok: true });
     }
 
     if (type === "message.new") {
       const id = str(payload.id);
-      if (!id || payload.is_sender === true || !(await firstTime(`msg:${id}`))) return Response.json({ ok: true });
+      if (!id || payload.is_sender === true || !(await once(`msg:${id}`))) return Response.json({ ok: true });
       await handleIncomingMessage(account, {
         externalId: id, chatId: str(payload.chat_id), senderProviderId: str(payload.sender_id) ?? "",
         selfProviderId: null, text: str(payload.text) ?? "", at: new Date(str(payload.timestamp) ?? Date.now()),
@@ -63,7 +72,7 @@ export async function POST(req: Request) {
     if (type === "relation.new") {
       const user = obj(payload.user);
       const providerId = str(user.id) ?? str(payload.user_id);
-      if (providerId && (await firstTime(`rel:${unipileAccountId}:${providerId}`))) {
+      if (providerId && (await once(`rel:${unipileAccountId}:${providerId}`))) {
         await handleNewRelation(account, {
           providerId, publicId: str(user.public_identifier),
           at: new Date(str(payload.created_at) ?? Date.now()),
@@ -73,6 +82,7 @@ export async function POST(req: Request) {
     }
     return Response.json({ ok: true, ignored: type || "unbekannt" });
   } catch (e) {
+    if (marker) await forgetEvent(marker).catch(() => {});
     await log({ accountId: account.id, level: "fehler", action: "Webhook-Fehler", detail: (e as Error).message });
     return new Response("error", { status: 500 });
   }

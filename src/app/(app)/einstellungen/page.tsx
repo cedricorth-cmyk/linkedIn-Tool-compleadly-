@@ -37,6 +37,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/einstel
         </p>
         {sp.unipile === "verbunden" && <p className="text-sm text-emerald-700">Anmeldung bei LinkedIn abgeschlossen. Die Bestätigung kommt in wenigen Sekunden.</p>}
         {sp.unipile === "fehler" && <p className="text-sm text-red-600">Die Verbindung mit LinkedIn hat nicht geklappt. Bitte noch einmal versuchen.</p>}
+ {sp.unipile === "doppelt" && <p className="text-sm text-red-600">Dieses LinkedIn-Konto ist schon mit einem anderen Konto im Tool verbunden. Ein LinkedIn-Konto darf nur einmal laufen.</p>}
         {sp.unipile === "nicht-eingerichtet" && <p className="text-sm text-red-600">Der Unipile-Zugang ist auf dem Server noch nicht eingerichtet.</p>}
         <p className="text-sm text-slate-600">
           Die Anmeldung läuft direkt bei Unipile und LinkedIn. Dein LinkedIn-Passwort wird hier nie gespeichert.

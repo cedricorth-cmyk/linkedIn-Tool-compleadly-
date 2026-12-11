@@ -32,6 +32,15 @@ Auf Wunsch vorerst **nicht** enthalten: HubSpot-Übergabe und Montagsmeldung.
 - **Oberfläche im CompLeadly-Stil**: weiße Kopfzeile mit Laufstatus, dunkle Seitenleiste mit Symbolen, Übersicht mit „Statistik heute“ und Aktivitäten, Kampagnenliste mit Status, Tagesfortschritt und Quoten, Kampagnen-Detail mit Schritt-Tabelle. Eigenes Logo, eigene Schrift (lokal eingebunden, kein Google Fonts).
 - Server-Paket: Docker Compose mit täglicher Datensicherung (14 Tage), Anleitung in `DEPLOY.md`
 
+## Prüfung 11.12.2026 (Simulator, CompLeadly-Doku, Unipile v2)
+
+Ergebnis im Detail: `PRUEFUNG.md`. Behoben:
+- Ein LinkedIn-Konto lässt sich nur noch einmal im Tool verbinden (sonst doppelte Automatik)
+- Webhook: schlägt die Verarbeitung fehl, wird die Wiederholung von Unipile nicht mehr verworfen
+- Nach einer Auto-Pause starten die Limits wieder bei den Startwerten
+- Anrede mit Titel: „Herr Dr. Müller“, Geschlecht auch bei „Dr. Hans“ erkannt
+- Texthinweise in der Kampagne: über 300 Zeichen, Links, Preise
+
 ## Beim Unipile-Test zu prüfen
 
 - Profilbesucher: v2-Endpunkt `linkedin/analytics/profile-views`, ohne LinkedIn Premium eingeschränkt
