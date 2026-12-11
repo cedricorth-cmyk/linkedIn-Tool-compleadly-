@@ -181,6 +181,12 @@ async function guarded<T>(ctx: Ctx, fn: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Übersprungene Person fürs Protokoll und die Übersicht („Übersprungene Profile“ je Grund) */
+async function skipped(ctx: Ctx, leadId: number, fn: string, reason: string) {
+  ctx.summary.uebersprungen++;
+  await log({ accountId: ctx.account.id, campaignId: ctx.campaign.id, leadId, action: "Übersprungen", detail: `${fn} · ${reason}` });
+}
+
 async function note(ctx: Ctx, key: string, text: string) {
   if (ctx.notes.has(key)) return;
   ctx.notes.add(key);
@@ -259,7 +265,7 @@ async function stepVisitors(ctx: Ctx) {
     }
     if (ctx.campaign.settings.skipWithoutPhoto && !v.hasPhoto) {
       await db.update(leads).set({ skipReason: "kein Foto" }).where(eq(leads.id, lead.id));
-      ctx.summary.uebersprungen++;
+      await skipped(ctx, lead.id, "Profilbesucher", "kein Foto");
       continue;
     }
     await checkpoint(ctx);
@@ -324,7 +330,7 @@ async function stepVisitAndFollow(ctx: Ctx) {
     const pre = headlineSkip(adv, lead.headline);
     if (pre) {
       await db.update(leads).set({ skipReason: pre }).where(eq(leads.id, lead.id));
-      ctx.summary.uebersprungen++;
+      await skipped(ctx, lead.id, "Besuchen", pre);
       continue;
     }
     await checkpoint(ctx);
@@ -352,7 +358,7 @@ async function stepVisitAndFollow(ctx: Ctx) {
     ctx.summary.besucht++;
     done++;
     if (skipReason) {
-      ctx.summary.uebersprungen++;
+      await skipped(ctx, lead.id, "Besuchen", skipReason);
       continue;
     }
     if (adv?.follow === false) continue;
@@ -547,8 +553,7 @@ async function skipMessage(ctx: Ctx, lead: Lead) {
   const why = messageSkip(ctx.campaign.settings.advanced, lead);
   if (!why) return false;
   await db.update(leads).set({ skipReason: why }).where(eq(leads.id, lead.id));
-  await log({ accountId: ctx.account.id, campaignId: ctx.campaign.id, leadId: lead.id, action: "Nachricht ausgelassen", detail: `${lead.firstName} ${lead.lastName}: ${why}` });
-  ctx.summary.uebersprungen++;
+  await skipped(ctx, lead.id, "Kampagnennachricht", why);
   return true;
 }
 
@@ -639,7 +644,7 @@ async function stepMessage1(ctx: Ctx) {
     // Nur wenn noch kein Nachrichtenverlauf besteht
     if (await guarded(ctx, () => ctx.deps.provider.hasConversation(lead.providerId!))) {
       await db.update(leads).set({ skipReason: "Verlauf vorhanden" }).where(eq(leads.id, lead.id));
-      ctx.summary.uebersprungen++;
+      await skipped(ctx, lead.id, "Nachricht 1", "bereits Nachrichtenverlauf");
       continue;
     }
     await checkpoint(ctx);
