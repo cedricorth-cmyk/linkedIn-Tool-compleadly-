@@ -297,6 +297,8 @@ export const runs = pgTable("runs", {
   finishedAt: timestamp("finished_at", { withTimezone: true }),
   status: runStatus("status").default("geplant").notNull(),
   manual: boolean("manual").default(false).notNull(),
+  /** Von Hand gestartet für nur eine Funktion (Schlüssel wie in der Schrittfolge); leer = ganzer Lauf */
+  onlyStep: text("only_step"),
   summary: jsonb("summary").$type<RunSummary>(),
   /** Liste der Aktionen (nur Probelauf) */
   details: jsonb("details").$type<RunAction[]>(),

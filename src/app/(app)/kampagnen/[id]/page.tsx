@@ -9,7 +9,7 @@ import { fmtDateTime } from "@/lib/format";
 import { startOfBerlinDay } from "@/engine/time";
 import { requireUser } from "@/lib/auth";
 import { ownAccount, ownCampaign } from "@/lib/access";
-import { deleteCampaign, dryRunCampaign, startRunNow, toggleCampaign } from "../../actions";
+import { deleteCampaign, dryRunCampaign, startFunctionNow, startRunNow, toggleCampaign } from "../../actions";
 import { ConfirmButton } from "@/components/confirm-button";
 import { LeadImportForm } from "./form";
 import { campaignFunction } from "@/lib/campaign-functions";
@@ -152,8 +152,8 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
             const exhausted = f.key === "besuchen" && campaign.searchExhaustedAt;
             const status = !f.max ? null : off ? "Aus" : exhausted ? "Zielgruppe abgearbeitet" : done >= limit ? "Tagespensum erreicht" : done > 0 ? "Läuft heute" : "Heute noch nichts";
             return (
-              <li key={rowKey} className="border-b border-slate-100 last:border-b-0">
-                <Link href={`/kampagnen/${campaign.id}/${f.key}`} className="flex items-center gap-3 px-4 py-3 !text-slate-800 hover:bg-slate-50">
+              <li key={rowKey} className="flex items-stretch border-b border-slate-100 last:border-b-0">
+                <Link href={`/kampagnen/${campaign.id}/${f.key}`} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 !text-slate-800 hover:bg-slate-50">
                   <span className={`grid size-9 shrink-0 place-items-center rounded-lg ${off ? "bg-slate-100 text-slate-400" : "bg-emerald-50 text-emerald-600"}`}><f.Icon size={17} /></span>
                   <span className="min-w-0 flex-1">
                     <span className={`block font-semibold ${off ? "text-slate-400" : ""}`}>{f.name}</span>
@@ -182,6 +182,13 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
                   {off && <span className="text-xs text-slate-400">{planned ? "aus" : "nicht in der Reihenfolge"}</span>}
                   <ChevronRight size={18} className="text-slate-400" aria-hidden />
                 </Link>
+                {f.max && !off && !account.paused && (
+                  <form action={startFunctionNow.bind(null, campaign.id, f.key)} className="flex items-center border-l border-slate-100 px-2">
+                    <button className="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50" title={`${f.name} jetzt einzeln starten`}>
+                      <Play size={15} /><span className="hidden sm:inline">Starten</span>
+                    </button>
+                  </form>
+                )}
               </li>
             );
           })}

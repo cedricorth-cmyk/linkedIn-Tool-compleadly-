@@ -12,7 +12,7 @@
  * ob das Konto pausiert wurde oder das Zeitfenster vorbei ist.
  */
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, or, ne, sql } from "drizzle-orm";
-import { reduceForRepeat, stepOrder, SUMMARY_KEY, type StepKey } from "@/lib/step-order";
+import { isStepKey, reduceForRepeat, stepOrder, SUMMARY_KEY, type StepKey } from "@/lib/step-order";
 import { autoVisitCount } from "@/lib/auto-limits";
 import { db, schema } from "@/db";
 import type { Campaign, Lead, LinkedinAccount } from "@/db/schema";
@@ -94,7 +94,7 @@ export async function executeRun(runId: number, deps: RunDeps): Promise<RunResul
   // Von Hand gestartete Läufe gehen auch bei gestoppter Kampagne (die Kampagne bleibt gestoppt)
   if (!campaign.active && !run.manual) return finish("uebersprungen", "Kampagne gestoppt");
 
-  await log({ accountId: account.id, campaignId: campaign.id, action: "Lauf gestartet", detail: `${campaign.name}${provider.live ? "" : " (Simulation)"}${deps.approval ? `, nur Personen aus Probelauf #${deps.approval.fromRunId}` : ""}` });
+  await log({ accountId: account.id, campaignId: campaign.id, action: "Lauf gestartet", detail: `${campaign.name}${run.onlyStep ? `, nur ${run.onlyStep}` : ""}${provider.live ? "" : " (Simulation)"}${deps.approval ? `, nur Personen aus Probelauf #${deps.approval.fromRunId}` : ""}` });
 
   const s = campaign.settings;
   const windowEnd = berlinTime(run.day, s.window.end);
@@ -121,14 +121,16 @@ export async function executeRun(runId: number, deps: RunDeps): Promise<RunResul
       await checkpoint(ctx, false);
       summary.neueVernetzungen += await guarded(ctx, () => syncRelations(account, provider, now(), rng));
     };
-    for (const key of stepOrder(campaign.settings)) {
+    // Von Hand für nur eine Funktion gestartet: nur dieser Schritt, mit denselben Tageslimits
+    const only = run.onlyStep && isStepKey(run.onlyStep) ? run.onlyStep : null;
+    for (const key of only ? [only] : stepOrder(campaign.settings)) {
       // Vor der ersten Nachricht: angenommene Einladungen abgleichen (neue Kontakte für Nachricht 1)
       if (key === "nachricht1" || key === "nachricht2") await sync();
       const used = summary[SUMMARY_KEY[key]] ?? 0;
       const stepCtx: Ctx = used ? { ...ctx, campaign: { ...campaign, settings: reduceForRepeat(key, campaign.settings, used) } } : ctx;
       await STEPS[key](stepCtx);
     }
-    await sync();
+    if (!only) await sync();
   } catch (e) {
     if (e instanceof StopRun || e instanceof NotApproved) return finish("abgebrochen", e.message);
     const msg = (e as Error).message;
@@ -806,8 +808,8 @@ async function stepFollowCompany(ctx: Ctx) {
 }
 
 /** Plant einen Testlauf sofort (Button in der Oberfläche) */
-export async function planManualRun(accountId: number, campaignId: number, now = new Date()) {
-  const [r] = await db.insert(runs).values({ accountId, campaignId, day: berlinDay(now), plannedAt: now, manual: true }).returning();
+export async function planManualRun(accountId: number, campaignId: number, now = new Date(), onlyStep?: StepKey) {
+  const [r] = await db.insert(runs).values({ accountId, campaignId, day: berlinDay(now), plannedAt: now, manual: true, onlyStep: onlyStep ?? null }).returning();
   return r;
 }
 

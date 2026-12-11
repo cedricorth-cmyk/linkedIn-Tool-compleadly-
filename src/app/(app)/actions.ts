@@ -11,6 +11,7 @@ import { redirect } from "next/navigation";
 import bcrypt from "bcryptjs";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { isSourceFn, parseSource } from "@/lib/lead-source";
+import { campaignFunction } from "@/lib/campaign-functions";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { createSession, destroySession, requireAdmin, requireUser } from "@/lib/auth";
@@ -309,6 +310,20 @@ export async function startRunNow(campaignId: number) {
   if (open.length) return;
   await planManualRun(account.id, campaign.id);
   await addLog({ accountId: account.id, campaignId, action: "Lauf von Hand gestartet", detail: campaign.name });
+  redirect("/laeufe");
+}
+
+/** Eine einzelne Funktion der Kampagne jetzt von Hand starten (gleiche Tageslimits wie im Lauf) */
+export async function startFunctionNow(campaignId: number, fn: string) {
+  const user = await requireUser();
+  const campaign = await ownCampaign(user.id, campaignId);
+  const account = await ownAccount(user.id, campaign.accountId);
+  if (account.paused || !isStepKey(fn)) return;
+  const open = await db.select({ id: runs.id }).from(runs)
+    .where(and(eq(runs.accountId, account.id), inArray(runs.status, ["laeuft"])));
+  if (open.length) return;
+  await planManualRun(account.id, campaign.id, new Date(), fn);
+  await addLog({ accountId: account.id, campaignId, action: "Funktion von Hand gestartet", detail: `${campaign.name}: ${campaignFunction(fn)?.name ?? fn}` });
   redirect("/laeufe");
 }
 
