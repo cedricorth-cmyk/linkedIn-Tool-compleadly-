@@ -29,6 +29,7 @@ import { berlinDay, berlinTime, startOfBerlinDay } from "./time";
 import { killSwitch } from "./settings";
 import { isSalesNavUrl } from "@/lib/search-links";
 import { parseSource, sourceLabel } from "@/lib/lead-source";
+import { IMPORT_SKIP_REASON } from "./compleadly-import";
 import { NotApproved, isApproved, type Approval } from "./approved";
 import { genderSkip, headlineSkip, messageSkip, profileSkip } from "./filters";
 import { sendMail } from "./notify";
@@ -209,6 +210,20 @@ async function note(ctx: Ctx, key: string, text: string) {
   if (ctx.notes.has(key)) return;
   ctx.notes.add(key);
   await log({ accountId: ctx.account.id, campaignId: ctx.campaign.id, level: "warnung", action: "Hinweis", detail: text });
+}
+
+/** Gesperrt aus hartem Grund (Absage, manuelle Sperre). Der Sammelgrund „bereits über CompLeadly kontaktiert“ zählt nicht. */
+export async function isHardBlocked(accountId: number, p: Parameters<typeof isBlocked>[1]) {
+  const conds = [];
+  const nk = nameKey(`${p.firstName ?? ""} ${p.lastName ?? ""}`);
+  if (nk) conds.push(eq(blocklist.profileUrl, nk));
+  if (p.providerId) conds.push(eq(blocklist.providerId, p.providerId));
+  if (p.publicId) conds.push(eq(blocklist.publicId, p.publicId));
+  if (p.profileUrl) conds.push(eq(blocklist.profileUrl, p.profileUrl));
+  if (!conds.length) return false;
+  const rows = await db.select({ id: blocklist.id }).from(blocklist)
+    .where(and(eq(blocklist.accountId, accountId), ne(blocklist.reason, "Bereits über CompLeadly kontaktiert"), or(...conds))).limit(1);
+  return rows.length > 0;
 }
 
 export async function isBlocked(accountId: number, p: { providerId?: string | null; publicId?: string | null; profileUrl?: string | null; firstName?: string | null; lastName?: string | null }) {
@@ -767,15 +782,21 @@ async function stepLikePosts(ctx: Ctx) {
   const n = Math.max(0, max - (await countKindSince(ctx.account.id, "like", startOfBerlinDay(ctx.deps.now()))));
   const candidates = await db.select().from(leads).where(and(
     fromSource(ctx, "liken"), inArray(leads.status, ["vernetzt", "nachricht1", "nachricht2"]),
-    isNull(leads.likedAt), isNull(leads.repliedAt), isNotNull(leads.providerId),
+    isNull(leads.likedAt), isNull(leads.repliedAt), or(isNotNull(leads.providerId), isNotNull(leads.publicId)),
+    // Aus CompLeadly übernommene Vernetzte dürfen geliked werden, sonst nur Personen ohne Überspringgrund
+    or(isNull(leads.skipReason), eq(leads.skipReason, IMPORT_SKIP_REASON)),
   )).orderBy(desc(leads.connectedAt)).limit(n * 2);
   if (candidates.length === 0) await emptyStep(ctx, "liken");
   let done = 0;
-  for (const lead of candidates) {
-    if (!isApproved(ctx.deps.approval, lead)) continue;
+  for (const c of candidates) {
+    if (!isApproved(ctx.deps.approval, c)) continue;
     if (done >= n) break;
-    if (await isBlocked(ctx.account.id, lead)) continue;
+    // Liken ist kein Anschreiben: die Sperre „bereits über CompLeadly kontaktiert“ gilt hier nicht, Absagen und manuelle Sperren schon
+    if (await isHardBlocked(ctx.account.id, c)) continue;
     await checkpoint(ctx);
+    // Importierte Kontakte kennen die LinkedIn-ID noch nicht: einmal nachladen
+    const lead = await ensureProviderId(ctx, c);
+    if (!lead?.providerId) continue;
     let liked: boolean;
     try {
       liked = await guarded(ctx, () => ctx.deps.provider.likeLatestPost(lead.providerId!));
