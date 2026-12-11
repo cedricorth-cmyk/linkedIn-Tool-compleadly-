@@ -103,7 +103,7 @@ export type CampaignSettings = {
   sources?: Record<string, string>;
 };
 
-export type AutoFn = "besuchen" | "einladen" | "nachricht1" | "nachricht2" | "zurueckziehen";
+export type AutoFn = "besuchen" | "einladen" | "nachricht1" | "nachricht2" | "zurueckziehen" | "liken" | "firmen";
 
 export type CampaignAdvanced = {
   /** Besuchen und Folgen: auch folgen (Standard ja) */

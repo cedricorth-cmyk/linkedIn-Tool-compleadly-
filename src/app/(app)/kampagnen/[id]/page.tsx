@@ -60,8 +60,8 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
     { a: "zurueckziehen", name: "Einladungen zurückziehen", Icon: Undo2, max: limitOf("zurueckziehen", s.withdraw.max), done: t("Einladung zurückgezogen") },
     { a: "nachricht1", name: "Nachricht 1", Icon: Send, max: limitOf("nachricht1", s.message1.max), done: t("Nachricht 1 gesendet") },
     { a: "nachricht2", name: "Nachricht 2", Icon: Mail, max: limitOf("nachricht2", s.message2.max), done: t("Nachricht 2 gesendet") },
-    { a: "liken", name: "Beiträge liken", Icon: ThumbsUp, max: s.likePosts?.max ?? 0, done: t("Beitrag geliked") },
-    { a: "firmen", name: "Unternehmensseiten folgen", Icon: Building2, max: s.followCompany?.max ?? 0, done: t("Unternehmensseite gefolgt") },
+    { a: "liken", name: "Beiträge liken", Icon: ThumbsUp, max: limitOf("liken", s.likePosts?.max ?? 0), done: t("Beitrag geliked") },
+    { a: "firmen", name: "Unternehmensseiten folgen", Icon: Building2, max: limitOf("firmen", s.followCompany?.max ?? 0), done: t("Unternehmensseite gefolgt") },
   ].filter((x, i) => i !== 0);
   const active = steps.filter((x) => x.max > 0);
   // Nur echte LinkedIn-Aktionen zählen, keine Verwaltungseinträge wie „Kampagne angelegt“

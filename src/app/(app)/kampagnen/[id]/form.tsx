@@ -93,8 +93,8 @@ const FIELDS: Record<string, string[]> = {
   zurueckziehen: ["withdrawMax", "withdrawOlderThanDays", "advWithdrawOnlyOwn", "autoMode"],
   nachricht1: ["source", "message1Max", "message1MaxAge", "message1", "advMessageExcludeWords", "autoMode"],
   nachricht2: ["source", "message2Max", "message2MinDays", "message2", "advMessageExcludeWords", "autoMode"],
-  liken: ["source", "likePostsMax"],
-  firmen: ["source", "followCompanyMax"],
+  liken: ["source", "likePostsMax", "autoMode"],
+  firmen: ["source", "followCompanyMax", "autoMode"],
 };
 
 const Hint = ({ children }: { children: React.ReactNode }) => <p className="text-sm text-slate-500">{children}</p>;
@@ -115,6 +115,7 @@ export function FunctionForm({ campaign, senderName, fn, audiences = [], autoTod
   const unknown = hasText ? unknownPlaceholders(text) : [];
   const warnings = hasText ? textWarnings(text) : [];
   const [tab, setTab] = useState<"funktion" | "erweitert">("funktion");
+  const [srcSel, setSrcSel] = useState(s.sources?.[fn] ?? "kampagne");
   const [withdrawDays, setWithdrawDays] = useState(s.withdraw.olderThanDays);
   const [now] = useState(() => Date.now());
   const hasAdv = ADV_FNS.includes(fn);
@@ -184,7 +185,7 @@ export function FunctionForm({ campaign, senderName, fn, audiences = [], autoTod
       )}
 
       {isSourceFn(fn) && (() => {
-        const cur = s.sources?.[fn] ?? "kampagne";
+        const cur = srcSel;
         const hints: Record<string, string> = {
           kampagne: "Nur Personen, die diese Kampagne selbst gefunden oder importiert hat.",
           profilbesucher: "Nur Personen, die dein Profil angesehen haben (über alle Kampagnen).",
@@ -196,7 +197,7 @@ export function FunctionForm({ campaign, senderName, fn, audiences = [], autoTod
           <section className="basis card space-y-2">
             <h2 className="font-semibold">Quelle: an wen richtet sich diese Funktion?</h2>
             <input type="hidden" name="_srcFn" value={fn} />
-            <select className="input" name="source" defaultValue={cur} aria-label="Quelle">
+            <select className="input" name="source" value={cur} onChange={(e) => setSrcSel(e.target.value)} aria-label="Quelle">
               <option value="kampagne">Personen dieser Kampagne (Standard)</option>
               {audiences.map((a) => <option key={a.id} value={`zielgruppe:${a.id}`}>Zielgruppe: {a.name}</option>)}
               <option value="profilbesucher">Profilbesucher</option>
@@ -415,18 +416,24 @@ export function FunctionForm({ campaign, senderName, fn, audiences = [], autoTod
       {fn === "liken" && (
         <section className="card space-y-4">
           <Hint>Liked den neuesten eigenen Beitrag vernetzter Kontakte (höchstens 60 Tage alt), je Person einmal.</Hint>
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <Num name="likePostsMax" label="Likes je Tag, max." value={s.likePosts?.max ?? 0} />
-          </div>
+          {limitMode(
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+              <Num name="likePostsMax" label="Likes je Tag, max." value={s.likePosts?.max ?? 0} />
+            </div>,
+            "So viele Likes wie das Konto heute Profilbesuche machen darf. CompLeadly macht es genauso; ein eigenes Like-Limit nennt LinkedIn nicht.",
+          )}
         </section>
       )}
 
       {fn === "firmen" && (
         <section className="card space-y-4">
           <Hint>Folgt der aktuellen Firma besuchter Kontakte, je Firma einmal.</Hint>
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <Num name="followCompanyMax" label="Firmen je Tag, max." value={s.followCompany?.max ?? 0} />
-          </div>
+          {limitMode(
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+              <Num name="followCompanyMax" label="Firmen je Tag, max." value={s.followCompany?.max ?? 0} />
+            </div>,
+            "So viele Firmen wie das Konto heute Profilbesuche machen darf, höchstens 15 (CompLeadly-Grenze). LinkedIn nennt kein eigenes Limit.",
+          )}
         </section>
       )}
 
