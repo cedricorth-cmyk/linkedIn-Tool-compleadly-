@@ -286,3 +286,8 @@ export function verifyWebhookSignature(header: string, rawBody: string, secret: 
   const b = Buffer.from(v0);
   return a.length === b.length && timingSafeEqual(a, b);
 }
+
+/** Nur lesender Abruf für Prüf-Skripte (GET, keine Wirkung bei LinkedIn) */
+export async function unipileGet(path: string, query?: Record<string, string | number | boolean | undefined>): Promise<Json> {
+  return call("GET", path, { query });
+}
