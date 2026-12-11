@@ -1,7 +1,9 @@
 /**
  * Probelauf: Zeigt, was ein Lauf jetzt tun würde, ohne etwas an LinkedIn zu senden
  * und ohne Daten zu ändern. Alles läuft in einer Datenbank-Transaktion, die am Ende
- * verworfen wird; LinkedIn wird nicht angefragt (Ausnahme: im Simulator die erfundene Suche).
+ * verworfen wird. Ist das Konto mit Unipile verbunden, liest der Probelauf echte Daten
+ * (Profilbesucher, Suche, offene Einladungen, Chatverlauf), damit man sieht, wen ein echter Lauf träfe.
+ * Gesendet, besucht oder gefolgt wird dabei nie.
  */
 import { and, asc, eq, gt, inArray, isNotNull, max } from "drizzle-orm";
 import { db, schema, withRollback } from "@/db";
@@ -11,6 +13,7 @@ import { profileUrlFor } from "./profile";
 import type { LinkedInProvider, Profile, SentInvitation } from "./provider";
 import { planManualRun, executeRun, type RunResult } from "./run";
 import { SimulatedProvider } from "./simulator";
+import { UnipileProvider, unipileConfigured } from "./unipile";
 import { berlinDay } from "./time";
 
 const { campaigns, leads, messages, logEntries, runs } = schema;
@@ -18,12 +21,14 @@ const { campaigns, leads, messages, logEntries, runs } = schema;
 class DryRunProvider implements LinkedInProvider {
   readonly live = false;
   private n = 0;
-  constructor(private account: LinkedinAccount, private sim: SimulatedProvider | null) {}
+  constructor(private account: LinkedinAccount, private sim: SimulatedProvider | null, private reader: UnipileProvider | null = null) {}
 
   async profileViewers(limit: number) {
+    if (this.reader) return this.reader.profileViewers(limit);
     return this.sim ? this.sim.profileViewers(limit) : [];
   }
   async search(url: string, cursor: string | null) {
+    if (this.reader) return this.reader.search(url, cursor);
     return this.sim ? this.sim.search(url, cursor) : { profiles: [], cursor };
   }
   async visit(id: string): Promise<Profile> {
@@ -47,6 +52,7 @@ class DryRunProvider implements LinkedInProvider {
     return { invitationId: `PROBE-${++this.n}` };
   }
   async sentInvitations(): Promise<SentInvitation[]> {
+    if (this.reader) return this.reader.sentInvitations();
     const rows = await db.select().from(leads).where(and(eq(leads.accountId, this.account.id), eq(leads.status, "eingeladen"), isNotNull(leads.invitationId)));
     return rows.map((l) => ({ invitationId: l.invitationId!, providerId: l.providerId, publicId: l.publicId, sentAt: l.invitedAt }));
   }
@@ -55,6 +61,7 @@ class DryRunProvider implements LinkedInProvider {
     return [];
   }
   async hasConversation(providerId: string) {
+    if (this.reader) return this.reader.hasConversation(providerId);
     const r = await db.select({ id: messages.id }).from(messages).innerJoin(leads, eq(messages.leadId, leads.id))
       .where(and(eq(leads.accountId, this.account.id), eq(leads.providerId, providerId))).limit(1);
     return r.length > 0;
@@ -76,8 +83,9 @@ const STEP: Record<string, string> = {
 };
 
 export async function dryRun(account: LinkedinAccount, campaignId: number, now = new Date()) {
-  const sim = isLive(account) ? null : new SimulatedProvider(account.id, () => now);
-  const provider = new DryRunProvider(account, sim);
+  const reader = account.unipileAccountId && unipileConfigured() ? new UnipileProvider(account.unipileAccountId, account.selfProviderId) : null;
+  const sim = reader || isLive(account) ? null : new SimulatedProvider(account.id, () => now);
+  const provider = new DryRunProvider(account, sim, reader);
   const { result, actions, previews } = await withRollback(async () => {
     const [{ maxId }] = await db.select({ maxId: max(logEntries.id) }).from(logEntries);
     // Probelauf zeigt, was die Kampagne tun würde, auch wenn sie noch gestoppt ist (wird zurückgerollt)
