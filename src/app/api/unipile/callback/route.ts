@@ -5,7 +5,8 @@ import { currentUser } from "@/lib/auth";
 import { ownAccount } from "@/lib/access";
 import { log } from "@/engine/log";
 import { verify } from "@/lib/signing";
-import { getAccount } from "@/engine/unipile";
+import { getAccount, getOwnProfile } from "@/engine/unipile";
+import { PLAN_LABEL } from "@/lib/defaults";
 
 /**
  * Rückkehr von der Unipile-Anmeldeseite (Hosted Auth v2).
@@ -31,10 +32,22 @@ export async function GET(req: Request) {
     redirect("/einstellungen?unipile=doppelt");
   }
 
+  // LinkedIn-Abo und eigene LinkedIn-ID gleich mit abfragen (nur lesen). Klappt das nicht, fragt die App nach.
+  const me = await getOwnProfile(unipileId).catch(() => null);
+  const detected = me?.plan ?? null;
+
   // Freigabe für echten Versand bleibt aus, bis der Nutzer sie selbst einschaltet
   await db.update(schema.linkedinAccounts)
-    .set({ unipileAccountId: unipileId, status: "verbunden", lastStatusMessage: "" })
+    .set({
+      unipileAccountId: unipileId, status: "verbunden", lastStatusMessage: "",
+      ...(me?.providerId ? { selfProviderId: me.providerId } : {}),
+      // Eine Angabe des Nutzers bleibt stehen, solange nichts erkannt wurde
+      ...(detected ? { linkedinPlan: detected, linkedinPlanSource: "erkannt" } : {}),
+    })
     .where(eq(schema.linkedinAccounts.id, account.id));
-  await log({ accountId: account.id, action: "LinkedIn verbunden", detail: "Versand ist noch nicht freigegeben." });
+  await log({
+    accountId: account.id, action: "LinkedIn verbunden",
+    detail: `Versand ist noch nicht freigegeben. LinkedIn-Abo: ${detected ? `${PLAN_LABEL[detected]} (erkannt)` : "nicht erkannt, bitte in den Einstellungen angeben"}.`,
+  });
   redirect("/einstellungen?unipile=verbunden");
 }

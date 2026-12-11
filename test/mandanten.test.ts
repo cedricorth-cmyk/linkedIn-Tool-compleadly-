@@ -135,3 +135,46 @@ describe("Voreinstellungen für Limits", () => {
     expect(res?.summary.zurueckgezogen).toBe(2);
   });
 });
+
+describe("LinkedIn-Abo", () => {
+  it("erkennt das Abo aus dem eigenen Profil bei Unipile", async () => {
+    const { planFromProfile } = await import("@/engine/unipile");
+    expect(planFromProfile({ premium: false })).toBe("basic");
+    expect(planFromProfile({ premium: true })).toBe("premium");
+    expect(planFromProfile({ premium: true, sales_navigator: { contract_id: "c1" } })).toBe("sales_navigator");
+    expect(planFromProfile({ premium: false, sales_navigator: { error: "DISCONNECTED" } })).toBe("basic");
+    expect(planFromProfile({ recruiter: { owner_seat_id: "s" } })).toBe("recruiter");
+    expect(planFromProfile({})).toBeNull();
+  });
+
+  it("erlaubt eingespielten Konten mit Abo 150 Einladungen je 7 Tage, sonst 100", async () => {
+    const { presetFor } = await import("@/lib/defaults");
+    expect(presetFor("eingespielt", "premium").limits.invitesPerWeek).toBe(150);
+    expect(presetFor("eingespielt", "sales_navigator").limits.invitesPerWeek).toBe(150);
+    expect(presetFor("eingespielt", "basic").limits.invitesPerWeek).toBe(100);
+    expect(presetFor("eingespielt", null).limits.invitesPerWeek).toBe(100);
+    expect(presetFor("neu", "premium").limits.invitesPerWeek).toBe(100);
+  });
+
+  it("überspringt InMails, wenn das Konto kein Premium hat", async () => {
+    const { executeRun, planManualRun } = await import("@/engine/run");
+    const { SimulatedProvider } = await import("@/engine/simulator");
+    const { DEFAULT_CAMPAIGN_SETTINGS } = await import("@/lib/defaults");
+    const now = new Date("2026-12-10T10:00:00Z");
+    const { account, campaign } = await setup({ settings: { ...DEFAULT_CAMPAIGN_SETTINGS, window: { start: "00:00", end: "23:59" }, inmail: { max: 5 } } });
+    await db.update(schema.linkedinAccounts).set({ linkedinPlan: "basic" }).where(eq(schema.linkedinAccounts.id, account.id));
+    await db.update(schema.campaigns).set({ inmailText: "Hallo {{anrede}}", inmailSubject: "Frage" }).where(eq(schema.campaigns.id, campaign.id));
+    let calls = 0;
+    class P extends SimulatedProvider {
+      async sendInMail(id: string) { calls++; return super.sendInMail(id); }
+    }
+    for (let d = 0; d < 2; d++) {
+      const t = new Date(now.getTime() + d * 86400_000);
+      const r = await planManualRun(account.id, campaign.id, t);
+      await executeRun(r.id, { provider: new P(account.id, () => t), now: () => t, sleep: async () => {}, rng: seededRng(9), delayFactor: 0 });
+    }
+    expect(calls).toBe(0);
+    const notes = await db.select().from(schema.logEntries);
+    expect(notes.some((l) => /InMails brauchen LinkedIn Premium/.test(l.detail ?? l.action))).toBe(true);
+  });
+});

@@ -5,7 +5,7 @@ import { activeAccount } from "@/lib/access";
 import { isLive } from "@/engine/providers";
 import { unipileConfigured } from "@/engine/unipile";
 import { simulateWarning } from "../actions";
-import { AccountForm, ImportForm, LiveForm, PasswordForm } from "./forms";
+import { AccountForm, ImportForm, LiveForm, PasswordForm, PlanForm } from "./forms";
 import { todaysLimits } from "@/engine/limits";
 import { usedSince } from "@/engine/log";
 
@@ -68,6 +68,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/einstel
         </ul>
         {account.unipileAccountId ? <LiveForm account={account} /> : <p className="text-sm text-slate-500">Freigabe ist möglich, sobald LinkedIn verbunden ist.</p>}
       </section>
+
+      <PlanForm account={account} />
 
       <AccountForm account={account} today={today} />
 

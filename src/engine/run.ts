@@ -393,6 +393,7 @@ async function stepInMail(ctx: Ctx) {
   const n = Math.min(max, ctx.budget.messages);
   if (n <= 0) return;
   if (!ctx.campaign.inmailText.trim()) return note(ctx, "inmailtext", "InMail hat keinen Text, Schritt übersprungen");
+  if (ctx.account.linkedinPlan === "basic") return note(ctx, "inmailplan", "InMails brauchen LinkedIn Premium oder Sales Navigator, Schritt übersprungen");
   const visitedBefore = new Date(ctx.deps.now().getTime() - 2 * 3600_000);
   const candidates = await db.select().from(leads).where(and(
     eq(leads.campaignId, ctx.campaign.id), eq(leads.status, "besucht"), eq(leads.openProfile, true), isNull(leads.skipReason),

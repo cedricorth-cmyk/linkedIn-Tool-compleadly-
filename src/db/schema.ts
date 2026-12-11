@@ -17,6 +17,8 @@ export const users = pgTable("users", {
 
 export const accountStatus = pgEnum("account_status", ["test", "verbunden", "getrennt", "eingeschraenkt"]);
 
+export type LinkedinPlan = "basic" | "premium" | "sales_navigator" | "recruiter";
+
 export type LimitProfile = "test" | "neu" | "eingespielt" | "eigen";
 
 export type AccountLimits = {
@@ -63,6 +65,10 @@ export const linkedinAccounts = pgTable("linkedin_accounts", {
   /** LinkedIn-ID des eigenen Profils (um eigene Nachrichten zu erkennen) */
   selfProviderId: text("self_provider_id"),
   nextRelationSyncAt: timestamp("next_relation_sync_at", { withTimezone: true }),
+  /** LinkedIn-Abo: basic, premium, sales_navigator, recruiter; null = unbekannt */
+  linkedinPlan: text("linkedin_plan").$type<LinkedinPlan>(),
+  /** Woher das Abo bekannt ist: "erkannt" (über Unipile) oder "angegeben" (vom Nutzer) */
+  linkedinPlanSource: text("linkedin_plan_source"),
   lastStatusMessage: text("last_status_message"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [

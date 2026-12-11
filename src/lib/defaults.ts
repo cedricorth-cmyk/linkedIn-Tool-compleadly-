@@ -1,4 +1,4 @@
-import type { AccountLimits, CampaignSettings, LimitProfile } from "@/db/schema";
+import type { AccountLimits, CampaignSettings, LimitProfile, LinkedinPlan } from "@/db/schema";
 
 /**
  * Voreinstellungen für LinkedIn-Limits (Recherche 11.12.2026, siehe Dokument „LinkedIn-Limits und Empfehlung“).
@@ -34,6 +34,25 @@ export const LIMIT_PRESETS: Record<Exclude<LimitProfile, "eigen">, { label: stri
     },
   },
 };
+
+export const PLAN_LABEL: Record<LinkedinPlan, string> = {
+  basic: "Kein Premium (Basis)", premium: "Premium", sales_navigator: "Sales Navigator", recruiter: "Recruiter",
+};
+
+/** Bezahltes Abo: höheres Wochenlimit für eingespielte Konten und InMails möglich */
+export const isPaidPlan = (plan: LinkedinPlan | null | undefined) => !!plan && plan !== "basic";
+
+/**
+ * Voreinstellung passend zum LinkedIn-Abo. Mit Premium/Sales Navigator dürfen eingespielte Konten
+ * bis 150 Einladungen je 7 Tage; ohne Abo oder wenn unbekannt bleibt es bei 100.
+ */
+export function presetFor(key: Exclude<LimitProfile, "eigen">, plan: LinkedinPlan | null | undefined) {
+  const p = LIMIT_PRESETS[key];
+  if (key === "eingespielt" && isPaidPlan(plan)) {
+    return { ...p, hint: `${p.hint} Mit ${PLAN_LABEL[plan!]}: bis 150 Einladungen je 7 Tage.`, limits: { ...p.limits, invitesPerWeek: 150 } };
+  }
+  return p;
+}
 
 /** Neue Konten starten im Testprofil. Höhere Werte sind eine bewusste Entscheidung in den Einstellungen. */
 export const DEFAULT_ACCOUNT_LIMITS: AccountLimits = LIMIT_PRESETS.test.limits;

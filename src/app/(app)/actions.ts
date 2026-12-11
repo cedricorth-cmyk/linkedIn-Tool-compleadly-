@@ -13,7 +13,7 @@ import { unknownPlaceholders } from "@/lib/salutation";
 import { peopleFromCsv } from "@/lib/csv";
 import { parseCompleadlyFile } from "@/lib/compleadly";
 import { importCompleadlyRecords } from "@/engine/compleadly-import";
-import { DEFAULT_ACCOUNT_LIMITS, DEFAULT_CAMPAIGN_SETTINGS } from "@/lib/defaults";
+import { DEFAULT_ACCOUNT_LIMITS, DEFAULT_CAMPAIGN_SETTINGS, PLAN_LABEL } from "@/lib/defaults";
 import { addToBlocklist, handleAccountStatus, handleIncomingMessage } from "@/engine/events";
 import { normalizeProfileUrl, publicIdFromUrl } from "@/engine/profile";
 import { isBlocked, planManualRun } from "@/engine/run";
@@ -288,6 +288,18 @@ export async function saveAccount(accountId: number, _prev: FormState, formData:
     detail: `Profil ${limits.profile}: Einladungen ${limits.invitesPerDay}–${limits.invitesMax} pro Tag / ${limits.invitesPerWeek} pro 7 Tage, Besuche ${limits.visitsPerDay}, Nachrichten ${limits.messagesPerDay} pro Tag, Pause ${limits.delayMinSec}–${limits.delayMaxSec} s`,
   });
   revalidatePath("/", "layout");
+  return { ok: "Gespeichert." };
+}
+
+/** LinkedIn-Abo von Hand angeben oder korrigieren */
+export async function setLinkedinPlan(accountId: number, _prev: FormState, formData: FormData): Promise<FormState> {
+  const user = await requireUser();
+  await ownAccount(user.id, accountId);
+  const plan = z.enum(["basic", "premium", "sales_navigator", "recruiter"]).safeParse(formData.get("plan"));
+  if (!plan.success) return { error: "Bitte ein Abo wählen." };
+  await db.update(linkedinAccounts).set({ linkedinPlan: plan.data, linkedinPlanSource: "angegeben" }).where(eq(linkedinAccounts.id, accountId));
+  await addLog({ accountId, action: "LinkedIn-Abo angegeben", detail: PLAN_LABEL[plan.data] });
+  revalidatePath("/einstellungen");
   return { ok: "Gespeichert." };
 }
 

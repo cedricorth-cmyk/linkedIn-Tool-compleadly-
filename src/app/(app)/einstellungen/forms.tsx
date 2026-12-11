@@ -1,9 +1,9 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import type { AccountLimits, LimitProfile, LinkedinAccount } from "@/db/schema";
-import { LIMIT_PRESETS } from "@/lib/defaults";
-import { changePassword, importCompleadly, saveAccount, setLive, type FormState } from "../actions";
+import type { AccountLimits, LimitProfile, LinkedinAccount, LinkedinPlan } from "@/db/schema";
+import { LIMIT_PRESETS, PLAN_LABEL, presetFor } from "@/lib/defaults";
+import { changePassword, importCompleadly, saveAccount, setLinkedinPlan, setLive, type FormState } from "../actions";
 
 function Status({ state }: { state: FormState }) {
   if (state?.ok) return <span className="text-sm text-emerald-700">{state.ok}</span>;
@@ -48,9 +48,9 @@ export function AccountForm({ account, today }: { account: LinkedinAccount; toda
   const [vals, setVals] = useState(valuesOf(account.limits));
   const choose = (key: Exclude<LimitProfile, "eigen">) => {
     setProfile(key);
-    setVals(valuesOf(LIMIT_PRESETS[key].limits));
+    setVals(valuesOf(presetFor(key, account.linkedinPlan).limits));
   };
-  const hint = profile === "eigen" ? "Eigene Werte. Eine Voreinstellung lädt empfohlene Werte, danach ist alles änderbar." : LIMIT_PRESETS[profile].hint;
+  const hint = profile === "eigen" ? "Eigene Werte. Eine Voreinstellung lädt empfohlene Werte, danach ist alles änderbar." : presetFor(profile, account.linkedinPlan).hint;
   return (
     <form action={action} className="card space-y-4">
       <div className="grid gap-3 md:grid-cols-2">
@@ -98,6 +98,40 @@ export function AccountForm({ account, today }: { account: LinkedinAccount; toda
         <button className="btn-primary" disabled={pending}>Speichern</button>
         <Status state={state} />
       </div>
+    </form>
+  );
+}
+
+/** LinkedIn-Abo: wird beim Verbinden erkannt; sonst (oder zur Korrektur) hier angeben */
+export function PlanForm({ account }: { account: LinkedinAccount }) {
+  const [state, action, pending] = useActionState(setLinkedinPlan.bind(null, account.id), undefined);
+  const plan = account.linkedinPlan;
+  const known = !!plan;
+  return (
+    <form action={action} className={`card space-y-3 ${known ? "" : "border-amber-300 bg-amber-50"}`}>
+      <h2 className="font-semibold">LinkedIn-Abo</h2>
+      {known ? (
+        <p className="text-sm text-slate-600">
+          <strong>{PLAN_LABEL[plan!]}</strong>{" "}
+          {account.linkedinPlanSource === "erkannt" ? "(beim Verbinden automatisch erkannt)" : "(von dir angegeben)"}. Stimmt das nicht, hier ändern.
+        </p>
+      ) : (
+        <p className="text-sm text-slate-700">
+          {account.unipileAccountId
+            ? "Das Abo ließ sich nicht automatisch erkennen. Welches LinkedIn-Abo hat dieses Konto?"
+            : "Wird beim Verbinden mit LinkedIn automatisch erkannt. Du kannst es schon vorher angeben."}
+          {" "}Davon hängen das empfohlene Wochenlimit (100 ohne, 150 mit Abo) und InMails ab. Bis dahin rechnet das Tool vorsichtig mit 100.
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2" role="group" aria-label="LinkedIn-Abo">
+        {(Object.keys(PLAN_LABEL) as LinkedinPlan[]).map((k) => (
+          <button key={k} name="plan" value={k} disabled={pending} aria-pressed={plan === k}
+            className={plan === k ? "btn-primary" : "btn-secondary"}>
+            {PLAN_LABEL[k]}
+          </button>
+        ))}
+      </div>
+      <Status state={state} />
     </form>
   );
 }
