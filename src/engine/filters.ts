@@ -37,3 +37,13 @@ export function messageSkip(adv: CampaignAdvanced | undefined, lead: { headline:
   const hit = words.find((w) => has(text, w));
   return hit ? `Ausschlusswort „${hit}“` : null;
 }
+
+/** Geschlechtsfilter vor dem Besuch (Geschlecht aus dem Vornamen geschätzt, null = unsicher) */
+export function genderSkip(adv: CampaignAdvanced | undefined, gender: "m" | "w" | null | undefined): string | null {
+  const want = adv?.gender ?? "alle";
+  if (want === "alle") return null;
+  if (!gender) return "Geschlecht unsicher";
+  if (want === "m" && gender !== "m") return "Geschlechtsfilter: nur Männer";
+  if (want === "w" && gender !== "w") return "Geschlechtsfilter: nur Frauen";
+  return null;
+}

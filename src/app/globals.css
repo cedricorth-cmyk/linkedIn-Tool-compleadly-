@@ -36,3 +36,7 @@ body { font-family: var(--font-sans); }
   .table a { @apply font-medium text-brand no-underline hover:underline; }
   .table th { @apply whitespace-nowrap; }
 }
+
+/* Funktionsseite: Reiter „Funktion“ und „Erweitert“ (Felder bleiben im Formular, nur ausgeblendet) */
+.fn-form[data-tab="erweitert"] .basis { display: none; }
+.fn-form[data-tab="funktion"] .adv { display: none; }
