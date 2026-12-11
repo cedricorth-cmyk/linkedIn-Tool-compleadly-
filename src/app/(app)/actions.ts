@@ -9,6 +9,7 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import { createSession, destroySession, requireAdmin, requireUser } from "@/lib/auth";
 import { addLog, ownAccount, ownCampaign, ownLead } from "@/lib/access";
+import { RESUME_CHECKS, isEarlyAutoPause } from "@/lib/resume";
 import { unknownPlaceholders } from "@/lib/salutation";
 import { peopleFromCsv } from "@/lib/csv";
 import { parseCompleadlyFile } from "@/lib/compleadly";
@@ -59,13 +60,17 @@ export async function pauseAccount(accountId: number, formData: FormData) {
   revalidatePath("/", "layout");
 }
 
-export async function resumeAccount(accountId: number) {
+export async function resumeAccount(accountId: number, formData?: FormData) {
   const user = await requireUser();
-  await ownAccount(user.id, accountId);
+  const account = await ownAccount(user.id, accountId);
+  const early = isEarlyAutoPause(account);
+  if (early && !RESUME_CHECKS.every((c) => formData?.get(c.key) === "on")) {
+    throw new Error("Bitte erst alle Punkte der Checkliste bestätigen");
+  }
   await db.update(linkedinAccounts)
     .set({ paused: false, pausedUntil: null, pauseReason: null })
     .where(eq(linkedinAccounts.id, accountId));
-  await addLog({ accountId, action: "Fortgesetzt", detail: "Manuell fortgesetzt" });
+  await addLog({ accountId, level: early ? "warnung" : "info", action: "Fortgesetzt", detail: early ? "Vor Ende der Warn-Pause, Checkliste bestätigt" : "Manuell fortgesetzt" });
   revalidatePath("/", "layout");
 }
 
