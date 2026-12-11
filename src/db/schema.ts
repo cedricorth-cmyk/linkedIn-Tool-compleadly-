@@ -259,6 +259,39 @@ export const webhookEvents = pgTable("webhook_events", {
   receivedAt: timestamp("received_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
+/** Rechtestufe eines Claude-Zugangsschlüssels, jede Stufe enthält die vorherigen: lesen < bremsen (Pause, Stopp, Not-Aus, Probelauf) < anpassen (Limits, Texte, Zeitplan; ab Stufe 2) < handeln (Fortsetzen, Senden; ab Stufe 3) */
+export const mcpScope = pgEnum("mcp_scope", ["lesen", "bremsen", "anpassen", "handeln"]);
+
+/** Zugangsschlüssel für den MCP-Server (Claude-Konnektor). Gespeichert wird nur der Hash. */
+export const mcpTokens = pgTable("mcp_tokens", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  /** Erste Zeichen zur Wiedererkennung in der Liste, z. B. "lio_3fA9" */
+  prefix: text("prefix").notNull(),
+  scope: mcpScope("scope").default("lesen").notNull(),
+  /** Stand der Anmeldungen beim Erzeugen: nach Passwortwechsel ist der Schlüssel ungültig */
+  sessionVersion: integer("session_version").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [index("mcp_tokens_user_idx").on(t.userId)]);
+
+/** Protokoll jedes Werkzeug-Aufrufs über Claude (ohne Nachrichteninhalte) */
+export const mcpCalls = pgTable("mcp_calls", {
+  id: serial("id").primaryKey(),
+  tokenId: integer("token_id").references(() => mcpTokens.id, { onDelete: "set null" }),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tool: text("tool").notNull(),
+  /** Aufruf-Parameter (nur IDs, Filter, Zahlen) */
+  args: jsonb("args"),
+  ok: boolean("ok").notNull(),
+  error: text("error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [index("mcp_calls_user_idx").on(t.userId, t.createdAt)]);
+
 export type Lead = typeof leads.$inferSelect;
 export type Campaign = typeof campaigns.$inferSelect;
 export type LinkedinAccount = typeof linkedinAccounts.$inferSelect;

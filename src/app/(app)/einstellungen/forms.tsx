@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import type { LinkedinAccount } from "@/db/schema";
-import { changePassword, importCompleadly, saveAccount, setLive, type FormState } from "../actions";
+import { changePassword, createClaudeToken, importCompleadly, saveAccount, setLive, type FormState } from "../actions";
 
 function Status({ state }: { state: FormState }) {
   if (state?.ok) return <span className="text-sm text-emerald-700">{state.ok}</span>;
@@ -127,5 +127,44 @@ export function PasswordForm() {
       <button className="btn-secondary" disabled={pending}>Ändern</button>
       <div className="md:col-span-3"><Status state={state} /></div>
     </form>
+  );
+}
+
+export function ClaudeTokenForm({ mcpUrl }: { mcpUrl: string }) {
+  const [state, action, pending] = useActionState(createClaudeToken, undefined);
+  return (
+    <div className="space-y-3">
+      <form action={action} className="flex flex-wrap items-end gap-2">
+        <div>
+          <label className="label" htmlFor="tokName">Name</label>
+          <input className="input" id="tokName" name="name" defaultValue="Claude" required maxLength={60} />
+        </div>
+        <div>
+          <label className="label" htmlFor="tokScope">Rechte</label>
+          <select className="input" id="tokScope" name="scope" defaultValue="lesen">
+            <option value="lesen">Nur lesen</option>
+            <option value="bremsen">Lesen und bremsen (Pause, Stopp, Probelauf)</option>
+          </select>
+        </div>
+        <div>
+          <label className="label" htmlFor="tokDays">Gültig</label>
+          <select className="input" id="tokDays" name="days" defaultValue="90">
+            <option value="30">30 Tage</option>
+            <option value="90">90 Tage</option>
+            <option value="365">1 Jahr</option>
+          </select>
+        </div>
+        <button className="btn-primary" disabled={pending}>Schlüssel anlegen</button>
+      </form>
+      <Status state={state} />
+      {state?.token && (
+        <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">
+          <p className="font-medium">Jetzt kopieren, er wird nicht noch einmal angezeigt:</p>
+          <input className="input font-mono" readOnly value={state.token} onFocus={(e) => e.currentTarget.select()} />
+          <p>In Claude: Einstellungen → Konnektoren → „Benutzerdefinierten Konnektor hinzufügen“, Adresse <code>{mcpUrl}</code>, dann den Schlüssel als Token eintragen.</p>
+          <p>Claude Code: <code className="break-all">claude mcp add --transport http linkedin-tool {mcpUrl} --header &quot;Authorization: Bearer {state.token}&quot;</code></p>
+        </div>
+      )}
+    </div>
   );
 }

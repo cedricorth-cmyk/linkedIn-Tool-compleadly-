@@ -36,6 +36,13 @@
       "when": 1796899867392,
       "tag": "0004_inmail",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796991739346,
+      "tag": "0005_claude_zugang",
+      "breakpoints": true
     }
   ]
 }
