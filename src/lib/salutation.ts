@@ -8,6 +8,8 @@ export type SalutationInput = {
   firstName: string;
   lastName: string;
   gender: "m" | "w" | null;
+  /** Von Hand gesetzte Anrede, hat Vorrang */
+  salutationOverride?: string | null;
 };
 
 /** Entfernt Zusätze wie ", MBA" oder "(Sie/Ihr)" am Nachnamen. */
@@ -38,7 +40,8 @@ export function isAbbreviated(lastName: string): boolean {
   return letters.length <= 1;
 }
 
-export function salutation({ firstName, lastName, gender }: SalutationInput): string {
+export function salutation({ firstName, lastName, gender, salutationOverride }: SalutationInput): string {
+  if (salutationOverride?.trim()) return salutationOverride.trim();
   const { title, first } = splitTitle(firstName);
   const last = cleanLastName(lastName);
   if (isAbbreviated(lastName)) return first || firstName.trim();

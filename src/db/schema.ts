@@ -185,6 +185,10 @@ export const leads = pgTable("leads", {
   chatId: text("chat_id"),
   /** Grund, warum die Automatik die Person auslässt (z. B. kein Foto) */
   skipReason: text("skip_reason"),
+  /** Eigene Anrede statt der automatischen (z. B. "Herr Dr. Müller" oder "Jens"); null = automatisch */
+  salutationOverride: text("salutation_override"),
+  /** Notiz des Nutzers zu dieser Person */
+  note: text("note").default("").notNull(),
   followedAt: timestamp("followed_at", { withTimezone: true }),
   likedAt: timestamp("liked_at", { withTimezone: true }),
   /** LinkedIn-ID der Firma (für "Unternehmensseite folgen") */

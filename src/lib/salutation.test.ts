@@ -4,6 +4,8 @@ import { renderMessage, salutation, unknownPlaceholders } from "./salutation";
 describe("salutation", () => {
   it("nutzt Herr/Frau, wenn das Geschlecht bekannt ist", () => {
     expect(salutation({ firstName: "Jens", lastName: "Müller", gender: "m" })).toBe("Herr Müller");
+    expect(salutation({ firstName: "Jens", lastName: "Müller", gender: "m", salutationOverride: " Herr Dr. Müller " })).toBe("Herr Dr. Müller");
+    expect(salutation({ firstName: "Jens", lastName: "Müller", gender: "m", salutationOverride: "  " })).toBe("Herr Müller");
     expect(salutation({ firstName: "Anna", lastName: "Schulz", gender: "w" })).toBe("Frau Schulz");
   });
 

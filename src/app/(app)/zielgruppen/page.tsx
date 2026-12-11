@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, count, eq, sql } from "drizzle-orm";
 import { ChevronRight, Target } from "lucide-react";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -14,6 +14,14 @@ export default async function AudiencesPage() {
     db.select().from(schema.targetAudiences).where(eq(schema.targetAudiences.accountId, account.id)).orderBy(asc(schema.targetAudiences.name)),
     db.select({ audienceId: schema.campaigns.audienceId, name: schema.campaigns.name }).from(schema.campaigns).where(eq(schema.campaigns.accountId, account.id)),
   ]);
+  // Gefunden und noch offen je Zielgruppe (über die Kampagnen, die sie nutzen)
+  const { leads, campaigns } = schema;
+  const counts = await db.select({
+    audienceId: campaigns.audienceId, n: count(),
+    open: sql<number>`count(*) filter (where ${leads.status} = 'neu' and ${leads.skipReason} is null)::int`,
+  }).from(leads).innerJoin(campaigns, eq(leads.campaignId, campaigns.id))
+    .where(and(eq(leads.accountId, account.id), sql`${campaigns.audienceId} is not null`)).groupBy(campaigns.audienceId);
+  const stat = new Map(counts.map((c) => [c.audienceId, c]));
   return (
     <div className="max-w-4xl space-y-4">
       <div>
@@ -31,7 +39,7 @@ export default async function AudiencesPage() {
                   <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand"><Target size={17} /></span>
                   <span className="min-w-0 flex-1">
                     <span className="block font-semibold">{a.name}</span>
-                    <span className="block truncate text-xs text-slate-500">{a.searchUrls.length} Suchlink{a.searchUrls.length === 1 ? "" : "s"}{used.length ? ` · genutzt in ${used.join(", ")}` : " · in keiner Kampagne"}</span>
+                    <span className="block truncate text-xs text-slate-500">{a.searchUrls.length} Suchlink{a.searchUrls.length === 1 ? "" : "s"}{stat.get(a.id) ? ` · ${stat.get(a.id)!.n} gefunden, ${stat.get(a.id)!.open} offen` : ""}{used.length ? ` · genutzt in ${used.join(", ")}` : " · in keiner Kampagne"}</span>
                   </span>
                   <ChevronRight size={18} className="text-slate-400" aria-hidden />
                 </Link>

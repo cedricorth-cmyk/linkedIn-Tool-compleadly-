@@ -525,11 +525,25 @@ export async function changePassword(_prev: FormState, formData: FormData): Prom
 
 /* ---------- Leads und Antworten ---------- */
 
-export async function setGender(leadId: number, formData: FormData) {
+/** Geschlecht, eigene Anrede und Notiz zu einer Person */
+export async function saveLeadDetails(leadId: number, _prev: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser();
   await ownLead(user.id, leadId);
   const g = formData.get("gender");
-  await db.update(leads).set({ gender: g === "m" || g === "w" ? g : null }).where(eq(leads.id, leadId));
+  const override = String(formData.get("salutationOverride") ?? "").trim().slice(0, 120);
+  const note = String(formData.get("note") ?? "").trim().slice(0, 4000);
+  await db.update(leads).set({ gender: g === "m" || g === "w" ? g : null, salutationOverride: override || null, note }).where(eq(leads.id, leadId));
+  revalidatePath(`/leads/${leadId}`);
+  return { ok: "Gespeichert." };
+}
+
+/** Übersprungene Person wieder für die Automatik freigeben (nicht bei Sperrliste) */
+export async function unskipLead(leadId: number) {
+  const user = await requireUser();
+  const lead = await ownLead(user.id, leadId);
+  if (lead.status === "gesperrt" || !lead.skipReason) return;
+  await db.update(leads).set({ skipReason: null }).where(eq(leads.id, leadId));
+  await addLog({ accountId: lead.accountId, campaignId: lead.campaignId, leadId, action: "Wieder aufgenommen", detail: `${lead.firstName} ${lead.lastName} (war: ${lead.skipReason})` });
   revalidatePath(`/leads/${leadId}`);
 }
 
