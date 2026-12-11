@@ -8,6 +8,8 @@ import { requireUser } from "@/lib/auth";
 import { ownAccount, ownCampaign } from "@/lib/access";
 import { campaignFunction } from "@/lib/campaign-functions";
 import { FunctionForm } from "../form";
+import { Play } from "lucide-react";
+import { startFunctionNow } from "../../../actions";
 import { isSourceFn } from "@/lib/lead-source";
 
 export default async function CampaignFunctionPage({ params }: PageProps<"/kampagnen/[id]/[fn]">) {
@@ -26,10 +28,18 @@ export default async function CampaignFunctionPage({ params }: PageProps<"/kampa
       <nav className="text-sm text-slate-500">
         <Link href="/kampagnen" className="font-semibold text-brand">Kampagnen</Link> › <Link href={`/kampagnen/${campaign.id}`} className="font-semibold text-brand">{campaign.name}</Link> › {f.name}
       </nav>
-      <div className="flex items-center gap-3">
-        <span className="grid size-11 place-items-center rounded-xl bg-brand-soft text-brand"><f.Icon size={20} /></span>
-        <h1 className="h1 mb-0">{f.name}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="grid size-11 place-items-center rounded-xl bg-brand-soft text-brand"><f.Icon size={20} /></span>
+          <h1 className="h1 mb-0">{f.name}</h1>
+        </div>
+        {f.max && !account.paused && (
+          <form action={startFunctionNow.bind(null, campaign.id, f.key)}>
+            <button className="btn-go"><Play size={16} /> Diese Funktion jetzt starten</button>
+          </form>
+        )}
       </div>
+      {f.max && <p className="text-xs text-slate-500">Startet nur diese Funktion, mit den Tageslimits und Pausen wie im normalen Lauf. Zuerst speichern, falls du etwas geändert hast.</p>}
       <FunctionForm campaign={campaign} senderName={account.senderName} fn={fn} audiences={audiences}
         autoToday={autoLimit(fn, { ...campaign.settings, auto: { ...campaign.settings.auto, [fn]: true } }, todaysLimits(account.limits, account.rampStartedAt, new Date()), account.limits.withdrawPerDay ?? DEFAULT_WITHDRAW_PER_DAY)} />
     </div>

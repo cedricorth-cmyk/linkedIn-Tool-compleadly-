@@ -1,0 +1,1 @@
+ALTER TABLE "runs" ADD COLUMN "only_step" text;

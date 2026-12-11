@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { campaignFunction } from "@/lib/campaign-functions";
 import { desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -38,7 +39,7 @@ export default async function RunsPage() {
                     <Link href={`/laeufe/${r.id}`} className="underline">{fmtDateTime(r.plannedAt)}</Link>
                     {r.manual && <span className="ml-1 text-xs text-slate-500">(von Hand)</span>}
                   </td>
-                  <td>{name}</td>
+                  <td>{name}{r.onlyStep && <span className="block text-xs text-slate-500">nur {campaignFunction(r.onlyStep)?.name ?? r.onlyStep}</span>}</td>
                   <td><span className={`rounded px-2 py-0.5 text-xs font-medium ${cls}`}>{label}</span></td>
                   <td className="text-slate-600">
                     {r.summary && Object.entries(r.summary).filter(([, v]) => v).map(([k, v]) => `${LABEL[k] ?? k}: ${v}`).join(" · ")}
