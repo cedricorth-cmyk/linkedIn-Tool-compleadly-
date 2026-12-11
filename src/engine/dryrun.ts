@@ -13,7 +13,7 @@ import { planManualRun, executeRun, type RunResult } from "./run";
 import { SimulatedProvider } from "./simulator";
 import { berlinDay } from "./time";
 
-const { leads, messages, logEntries, runs } = schema;
+const { campaigns, leads, messages, logEntries, runs } = schema;
 
 class DryRunProvider implements LinkedInProvider {
   readonly live = false;
@@ -80,6 +80,8 @@ export async function dryRun(account: LinkedinAccount, campaignId: number, now =
   const provider = new DryRunProvider(account, sim);
   const { result, actions, previews } = await withRollback(async () => {
     const [{ maxId }] = await db.select({ maxId: max(logEntries.id) }).from(logEntries);
+    // Probelauf zeigt, was die Kampagne tun würde, auch wenn sie noch gestoppt ist (wird zurückgerollt)
+    await db.update(campaigns).set({ active: true }).where(eq(campaigns.id, campaignId));
     const r = await planManualRun(account.id, campaignId, now);
     const result: RunResult | null = await executeRun(r.id, { provider, now: () => now, sleep: async () => {}, rng: Math.random, delayFactor: 0 });
     const entries = await db.select({ e: logEntries, first: leads.firstName, last: leads.lastName })

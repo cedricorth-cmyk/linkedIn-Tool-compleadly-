@@ -44,6 +44,16 @@ describe("Not-Aus und Probelauf", () => {
     expect(await n(db.select({ n: count() }).from(messages))).toBe(0);
     expect(await n(db.select({ n: count() }).from(runs))).toBe(1);
   });
+
+  it("Probelauf funktioniert auch bei gestoppter Kampagne und lässt sie gestoppt", async () => {
+    const { account, campaign } = await setup({ settings: { ...OFF, visitFollow: { min: 5, max: 5 } } });
+    await db.update(campaigns).set({ active: false }).where(eq(campaigns.id, campaign.id));
+    await addLead(account.id, campaign.id, 1, { status: "vernetzt", connectedAt: new Date(NOW.getTime() - 86400_000) });
+    const saved = await dryRun(account, campaign.id, NOW);
+    expect((saved.details ?? []).some((d) => d.step === "Nachricht 1")).toBe(true);
+    const [c] = await db.select().from(campaigns).where(eq(campaigns.id, campaign.id));
+    expect(c.active).toBe(false);
+  });
 });
 
 describe("Zielgruppe", () => {
