@@ -16,6 +16,8 @@ const STATUS: Record<string, string> = {
   "account.status.disconnected": "CREDENTIALS",
   "account.status.errored": "ERROR",
   "account.remove": "DELETED",
+  "account.locked": "RESTRICTED",
+  "account.unlocked": "OK",
 };
 
 /**

@@ -278,7 +278,7 @@ export async function registerWebhooks(appUrl: string) {
       trigger_events: [
         "message.new", "relation.new",
         "account.status.disconnected", "account.status.errored", "account.status.running",
-        "account.add", "account.reconnect", "account.remove",
+        "account.add", "account.reconnect", "account.remove", "account.locked",
       ],
     },
   });
