@@ -5,14 +5,14 @@ Reihenfolge und Testplan für heute: siehe `START-HEUTE.md`.
 Erst ausführen, wenn Server **und** Kosten freigegeben sind. Bis dahin läuft alles lokal im Simulationsmodus.
 
 ## 1. Server
-- Hetzner Cloud, Standort Nürnberg oder Falkenstein, kleinste Maschine mit 2 GB RAM (z. B. CX22, ca. 4–5 €/Monat).
+- Gebucht 11.12.2026: Hetzner Cloud **CX23 in Helsinki** (2 vCPU, 4 GB, 5,99 €/Monat), Name `linkedin-tool`, IP 5.222.96.54. CX22 gibt es nicht mehr, CX23 war in Deutschland ausverkauft. **Datenschutz:** Standort Finnland (EU), nicht Deutschland; im Verzeichnis der Verarbeitungstätigkeiten und in der Datenschutzerklärung so angeben. Der Hetzner-AVV gilt auch für Helsinki.
 - Abbild: Ubuntu 24.04. Beim Anlegen einen SSH-Schlüssel hinterlegen, kein Passwort-Login.
 - Unter „Cloud config“ den Inhalt von `deploy/cloud-init.yml` einfügen. Dann sind Docker, Firewall und Updates nach dem ersten Start schon eingerichtet (Schritt 3 verkürzt sich auf das Klonen).
 - Neues Hetzner-Konto: Vor dem ersten Projekt verlangt Hetzner eine Verifizierung (Kreditkarte oder Ausweis) unter accounts.hetzner.com → Verifizierung.
 - Auftragsverarbeitungsvertrag (AVV) bei Hetzner in der Konsole abschließen.
 
 ## 2. Domain
-orthxbizai.com wird bei **Wix** verwaltet (Nameserver ns6/ns7.wixdns.net). In Wix: Domains → „…“ bei orthxbizai.com → DNS-Einträge verwalten → A (Host) → Eintrag hinzufügen. Einen A-Eintrag setzen, z. B. `linkedin.orthxbizai.com` → IP des Servers. Caddy holt das HTTPS-Zertifikat danach automatisch.
+orthxbizai.com wird bei **Wix** verwaltet (Nameserver ns6/ns7.wixdns.net). In Wix: Domains → „…“ bei orthxbizai.com → DNS-Einträge verwalten → A (Host) → Eintrag hinzufügen. A-Eintrag `linkedin.orthxbizai.com` → 5.222.96.54 ist seit 11.12.2026 gesetzt. Caddy holt das HTTPS-Zertifikat danach automatisch.
 
 ## 3. Software auf dem Server
 ```sh
