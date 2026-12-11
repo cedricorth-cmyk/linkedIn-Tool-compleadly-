@@ -11,6 +11,7 @@ import { createSession, destroySession, requireAdmin, requireUser } from "@/lib/
 import { addLog, ownAccount, ownCampaign, ownLead } from "@/lib/access";
 import { unknownPlaceholders } from "@/lib/salutation";
 import { peopleFromCsv } from "@/lib/csv";
+import { SEARCH_URL_ERROR, isAllowedSearchUrl, splitUrls } from "@/lib/search-links";
 import { parseCompleadlyFile } from "@/lib/compleadly";
 import { importCompleadlyRecords } from "@/engine/compleadly-import";
 import { DEFAULT_ACCOUNT_LIMITS, DEFAULT_CAMPAIGN_SETTINGS, PLAN_LABEL } from "@/lib/defaults";
@@ -23,7 +24,7 @@ import { PROBE_MAX_AGE_MIN } from "@/engine/approved";
 import { setSetting } from "@/engine/settings";
 import { createMcpToken, revokeMcpToken } from "@/mcp/tokens";
 
-const { users, linkedinAccounts, campaigns, leads, blocklist, runs } = schema;
+const { users, linkedinAccounts, campaigns, leads, blocklist, runs, targetAudiences } = schema;
 
 export type FormState = { ok?: string; error?: string } | undefined;
 
@@ -82,7 +83,7 @@ function campaignTextsMissing(c: { message1: string; message2: string; settings:
 
 const campaignSchema = z.object({
   name: z.string().trim().min(1, "Name fehlt"),
-  searchUrls: z.array(z.string().url("Ein Suchlink ist keine gültige Adresse").refine((u) => /linkedin\.com\/search\/results\/people/i.test(u), "Suchlinks müssen aus der LinkedIn-Personensuche stammen (linkedin.com/search/results/people/…)")).max(20),
+  searchUrls: z.array(z.string().url("Ein Suchlink ist keine gültige Adresse").refine(isAllowedSearchUrl, SEARCH_URL_ERROR)).max(20),
   weekdays: z.array(z.coerce.number().int().min(0).max(6)).min(1, "Mindestens ein Wochentag"),
   visitorInvitesMax: int(0, 50),
   visitFollowMin: int(0, 100), visitFollowMax: int(0, 100),
@@ -99,14 +100,37 @@ const campaignSchema = z.object({
   message2: z.string().trim().max(8000),
 });
 
+/** Gespeicherte Kampagne in Formularwerten (Grundlage, wenn eine Funktionsseite nur ihre Felder schickt) */
+function campaignFormValues(c: typeof campaigns.$inferSelect): Record<string, string> {
+  const s = c.settings;
+  return {
+    name: c.name, visitorInvitesMax: String(s.visitorInvites.max),
+    visitFollowMin: String(s.visitFollow.min), visitFollowMax: String(s.visitFollow.max),
+    invitesMin: String(s.invites.min), invitesMax: String(s.invites.max),
+    withdrawMax: String(s.withdraw.max), withdrawOlderThanDays: String(s.withdraw.olderThanDays),
+    message1Max: String(s.message1.max), message1MaxAge: String(s.message1.maxConnectionAgeDays),
+    message2Max: String(s.message2.max), message2MinDays: String(s.message2.minDaysAfterMessage1),
+    likePostsMax: String(s.likePosts?.max ?? 0), followCompanyMax: String(s.followCompany?.max ?? 0), inmailMax: String(s.inmail?.max ?? 0),
+    inmailSubject: c.inmailSubject, inmailText: c.inmailText,
+    windowStart: s.window.start, windowEnd: s.window.end,
+    message1: c.message1, message2: c.message2,
+  };
+}
+
 export async function saveCampaign(campaignId: number, _prev: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser();
   const campaign = await ownCampaign(user.id, campaignId);
+  // Jede Funktion hat eine eigene Seite und schickt nur ihre Felder (Liste in "_fields").
+  // Alles andere bleibt, wie es gespeichert ist.
+  const cur = campaignFormValues(campaign);
+  const partial = formData.has("_fields");
+  const sent = new Set(partial ? formData.getAll("_fields").map(String) : [...Object.keys(cur), "searchUrls", "weekdays", "skipWithoutPhoto"]);
+  const pick = (k: string) => (sent.has(k) ? formData.get(k) ?? "" : cur[k]);
   const parsed = campaignSchema.safeParse({
-    ...Object.fromEntries(formData),
-    searchUrls: String(formData.get("searchUrls") ?? "").split(/\s+/).map((x) => x.trim()).filter(Boolean),
-    weekdays: formData.getAll("weekdays"),
-    skipWithoutPhoto: formData.get("skipWithoutPhoto") === "on",
+    ...Object.fromEntries(Object.keys(cur).map((k) => [k, pick(k)])),
+    searchUrls: String(sent.has("searchUrls") ? formData.get("searchUrls") ?? "" : campaign.searchUrls.join("\n")).split(/\s+/).map((x) => x.trim()).filter(Boolean),
+    weekdays: sent.has("weekdays") ? formData.getAll("weekdays") : campaign.weekdays,
+    skipWithoutPhoto: sent.has("skipWithoutPhoto") ? formData.get("skipWithoutPhoto") === "on" : campaign.settings.skipWithoutPhoto,
   });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const v = parsed.data;
@@ -117,10 +141,23 @@ export async function saveCampaign(campaignId: number, _prev: FormState, formDat
   const unknown = [...unknownPlaceholders(v.message1), ...unknownPlaceholders(v.message2), ...unknownPlaceholders(v.inmailText), ...unknownPlaceholders(v.inmailSubject)];
   if (unknown.length) return { error: `Unbekannter Platzhalter: ${unknown.join(", ")}` };
 
-  const urls = [...new Set(v.searchUrls)];
+  // Zielgruppe gewählt: ihre Suchlinks gelten für die Kampagne
+  let audienceId = campaign.audienceId;
+  let urls = [...new Set(v.searchUrls)];
+  if (sent.has("audienceId")) {
+    audienceId = Number(formData.get("audienceId")) || null;
+    if (audienceId) {
+      const [a] = await db.select().from(targetAudiences).where(and(eq(targetAudiences.id, audienceId), eq(targetAudiences.accountId, campaign.accountId)));
+      if (!a) return { error: "Zielgruppe nicht gefunden" };
+      urls = a.searchUrls;
+    } else {
+      urls = [];
+    }
+  }
   const searchChanged = urls.join("\n") !== campaign.searchUrls.join("\n");
   await db.update(campaigns).set({
     name: v.name,
+    audienceId,
     searchUrls: urls,
     // Geänderte Suchlinks: wieder beim ersten beginnen
     ...(searchChanged ? { searchIndex: 0, searchCursor: null, searchExhaustedAt: null } : {}),
@@ -268,6 +305,57 @@ export async function runApprovedProbe(probeId: number) {
   await db.update(runs).set({ approval: probe.approval }).where(eq(runs.id, r.id));
   await addLog({ accountId: account.id, campaignId: probe.campaignId, action: "Lauf von Hand gestartet", detail: `Genau wie Probelauf #${probe.id} (${probe.approval.profiles.length} Personen)` });
   redirect("/laeufe");
+}
+
+/* ---------- Zielgruppen ---------- */
+
+const audienceSchema = z.object({
+  name: z.string().trim().min(1, "Name fehlt").max(120),
+  searchUrls: z.array(z.string().url("Ein Suchlink ist keine gültige Adresse").refine(isAllowedSearchUrl, SEARCH_URL_ERROR)).min(1, "Mindestens ein Suchlink").max(20),
+  note: z.string().trim().max(1000).default(""),
+});
+
+async function ownAudience(userId: number, audienceId: number) {
+  const [a] = await db.select().from(targetAudiences).where(eq(targetAudiences.id, audienceId));
+  if (!a) throw new Error("Kein Zugriff");
+  await ownAccount(userId, a.accountId);
+  return a;
+}
+
+/** Zielgruppe anlegen (audienceId 0) oder ändern. Änderungen gelten sofort für alle Kampagnen, die sie nutzen. */
+export async function saveAudience(accountId: number, audienceId: number, _prev: FormState, formData: FormData): Promise<FormState> {
+  const user = await requireUser();
+  await ownAccount(user.id, accountId);
+  const parsed = audienceSchema.safeParse({
+    name: formData.get("name"), note: formData.get("note") ?? "",
+    searchUrls: splitUrls(String(formData.get("searchUrls") ?? "")),
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const v = parsed.data;
+  if (!audienceId) {
+    const [a] = await db.insert(targetAudiences).values({ accountId, ...v }).returning();
+    await addLog({ accountId, action: "Zielgruppe angelegt", detail: v.name });
+    redirect(`/zielgruppen/${a.id}`);
+  }
+  const before = await ownAudience(user.id, audienceId);
+  if (before.accountId !== accountId) throw new Error("Kein Zugriff");
+  await db.update(targetAudiences).set({ ...v, updatedAt: new Date() }).where(eq(targetAudiences.id, audienceId));
+  const changed = v.searchUrls.join("\n") !== before.searchUrls.join("\n");
+  const used = await db.update(campaigns)
+    .set({ searchUrls: v.searchUrls, ...(changed ? { searchIndex: 0, searchCursor: null, searchExhaustedAt: null } : {}) })
+    .where(eq(campaigns.audienceId, audienceId)).returning({ id: campaigns.id });
+  await addLog({ accountId, action: "Zielgruppe geändert", detail: `${v.name}${changed ? ", Suchlinks neu" : ""}` });
+  revalidatePath("/", "layout");
+  return { ok: `Gespeichert${used.length ? `, gilt für ${used.length} Kampagne${used.length > 1 ? "n" : ""}` : ""}.` };
+}
+
+export async function deleteAudience(audienceId: number) {
+  const user = await requireUser();
+  const a = await ownAudience(user.id, audienceId);
+  await db.update(campaigns).set({ audienceId: null, searchUrls: [] }).where(eq(campaigns.audienceId, audienceId));
+  await db.delete(targetAudiences).where(eq(targetAudiences.id, audienceId));
+  await addLog({ accountId: a.accountId, action: "Zielgruppe gelöscht", detail: a.name });
+  redirect("/zielgruppen");
 }
 
 /* ---------- Konto-Einstellungen ---------- */

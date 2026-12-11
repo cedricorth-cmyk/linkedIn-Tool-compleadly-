@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { Ban, PlayCircle, ScrollText, Shield } from "lucide-react";
 import { desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -42,6 +44,18 @@ export default async function SettingsPage({ searchParams }: PageProps<"/einstel
   return (
     <div className="max-w-3xl space-y-4">
       <h1 className="h1">Einstellungen · {account.name}</h1>
+      <nav className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {[
+          { href: "/laeufe", label: "Läufe", Icon: PlayCircle },
+          { href: "/protokoll", label: "Protokoll", Icon: ScrollText },
+          { href: "/sperrliste", label: "Sperrliste", Icon: Ban },
+          ...(user.isAdmin ? [{ href: "/verwaltung", label: "Verwaltung", Icon: Shield }] : []),
+        ].map(({ href, label, Icon }) => (
+          <Link key={href} href={href} className="card flex items-center gap-2 p-3 text-sm font-semibold !text-slate-800 hover:bg-slate-50">
+            <Icon size={17} className="text-brand" aria-hidden /> {label}
+          </Link>
+        ))}
+      </nav>
 
       <section className="card space-y-2">
         <h2 className="font-semibold">LinkedIn-Verbindung</h2>

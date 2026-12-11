@@ -195,3 +195,15 @@ describe("Freigegebener Probelauf", () => {
     await expect(p.search()).rejects.toBeInstanceOf(NotApproved);
   });
 });
+
+describe("Zielgruppen", () => {
+  it("überspringt Sales-Navigator-Links ohne Sales-Navigator-Abo und nutzt den nächsten Link", async () => {
+    const { account, campaign } = await setup({ settings: { ...OFF, visitFollow: { min: 3, max: 3 } }, limits: { visitsPerDay: 50 } });
+    await db.update(campaigns).set({ searchUrls: ["https://www.linkedin.com/sales/search/people?query=x", "https://www.linkedin.com/search/results/people/?keywords=b"] })
+      .where(eq(campaigns.id, campaign.id));
+    await run(account.id, campaign.id);
+    const [c] = await db.select().from(campaigns).where(eq(campaigns.id, campaign.id));
+    expect(c.searchIndex).toBeGreaterThanOrEqual(1);
+    expect(await n(db.select({ n: count() }).from(leads))).toBeGreaterThan(0);
+  });
+});

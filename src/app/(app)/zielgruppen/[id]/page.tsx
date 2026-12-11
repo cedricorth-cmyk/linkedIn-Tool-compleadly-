@@ -1,0 +1,32 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { eq } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { requireUser } from "@/lib/auth";
+import { ownAccount } from "@/lib/access";
+import { ConfirmButton } from "@/components/confirm-button";
+import { deleteAudience } from "../../actions";
+import { AudienceForm } from "../form";
+
+export default async function AudiencePage({ params }: PageProps<"/zielgruppen/[id]">) {
+  const user = await requireUser();
+  const { id } = await params;
+  const [a] = await db.select().from(schema.targetAudiences).where(eq(schema.targetAudiences.id, Number(id)));
+  if (!a) notFound();
+  const account = await ownAccount(user.id, a.accountId).catch(() => null);
+  if (!account) notFound();
+  const used = await db.select({ id: schema.campaigns.id, name: schema.campaigns.name }).from(schema.campaigns).where(eq(schema.campaigns.audienceId, a.id));
+  return (
+    <div className="max-w-4xl space-y-4">
+      <nav className="text-sm text-slate-500"><Link href="/zielgruppen" className="font-semibold text-brand">Zielgruppen</Link> › {a.name}</nav>
+      <h1 className="h1">{a.name}</h1>
+      <p className="text-sm text-slate-500">
+        {used.length ? <>Genutzt in: {used.map((c, i) => <span key={c.id}>{i > 0 && ", "}<Link href={`/kampagnen/${c.id}`}>{c.name}</Link></span>)}. Änderungen gelten sofort für diese Kampagnen; geänderte Suchlinks starten dort wieder beim ersten Link.</> : "In keiner Kampagne genutzt."}
+      </p>
+      <AudienceForm accountId={a.accountId} audience={a} salesNavOk={account.linkedinPlan === "sales_navigator"} />
+      <form action={deleteAudience.bind(null, a.id)} className="border-t border-slate-200 pt-4">
+        <ConfirmButton className="btn-danger" message={`Zielgruppe wirklich löschen?${used.length ? " Die Kampagnen, die sie nutzen, finden dann keine neuen Personen mehr." : ""}`}>Zielgruppe löschen</ConfirmButton>
+      </form>
+    </div>
+  );
+}
