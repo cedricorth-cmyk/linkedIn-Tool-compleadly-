@@ -62,12 +62,9 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         </div>
       </header>
       <div className="flex flex-1 flex-col md:flex-row">
-        <aside className="flex flex-col gap-4 bg-navy p-3 text-white md:w-60 md:p-4">
-          <NavLinks openReplies={openReplies} isAdmin={user.isAdmin} />
+        <aside className="hidden flex-col gap-4 bg-navy p-4 text-white md:flex md:w-60">
+          <NavLinks openReplies={openReplies} />
           <div className="hidden space-y-2 px-3 md:mt-auto md:block">
-            <form action={logout}>
-              <button className="text-sm text-white/80 hover:text-white">Abmelden</button>
-            </form>
             <LegalLinks className="text-white/60" />
           </div>
         </aside>
@@ -88,8 +85,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
             </p>
           )}
           {account ? children : <p>Für dieses Login ist noch kein LinkedIn-Konto angelegt. Bitte beim Verwalter melden.</p>}
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 md:hidden">
-            <form action={logout}><button className="underline">Abmelden</button></form>
+          <div className="mt-6 flex flex-wrap items-center justify-end gap-2 text-xs text-slate-500 md:hidden">
             <LegalLinks />
           </div>
         </main>
