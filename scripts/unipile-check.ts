@@ -65,6 +65,7 @@ async function main() {
   const camps = await db.select().from(schema.campaigns).where(eq(schema.campaigns.accountId, account.id));
   for (const c of camps) {
     for (const url of expandSearchUrls(c.searchUrls ?? [])) {
+      await new Promise((r) => setTimeout(r, 8000));
       await step(`Suche „${c.name}“ (erste Seite)`, async () => {
         const r = await p.search(url, null);
         const raw = await unipilePost(`/${acc}/linkedin/search`, { url });

@@ -152,7 +152,19 @@ async function checkpoint(ctx: Ctx, wait = true) {
 /** Fehler von LinkedIn: Bei Warnung, Einschränkung oder Verbindungsabbruch sofort pausieren. */
 async function guarded<T>(ctx: Ctx, fn: () => Promise<T>): Promise<T> {
   try {
-    return await fn();
+    try {
+      return await fn();
+    } catch (e) {
+      // Unipile-API kurz überlastet: einmal warten und wiederholen, das Konto nicht pausieren
+      if (!(e instanceof ProviderError && e.code === "busy")) throw e;
+      await ctx.deps.sleep(Math.max(e.retryAfterSec ?? 0, 60) * 1000 * ctx.deps.delayFactor);
+      try {
+        return await fn();
+      } catch (e2) {
+        if (e2 instanceof ProviderError && e2.code === "busy") throw new StopRun("Unipile ist überlastet, Lauf endet ohne Pause");
+        throw e2;
+      }
+    }
   } catch (e) {
     if (e instanceof ProviderError && e.pausesAccount) {
       await autoPause(ctx.account, e.message, ctx.deps.rng, ctx.deps.now());

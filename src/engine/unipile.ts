@@ -58,6 +58,8 @@ export function toProviderError(status: number, data: Json): ProviderError {
   }
   if (status === 401) return new ProviderError("credentials", msg);
   if (status === 403) return new ProviderError("restricted", msg);
+  // Unipile bremst die eigene API (zu viele Abfragen pro Minute): kein LinkedIn-Problem, nur kurz warten
+  if (status === 429 && /api\/too_many_requests/.test(type)) return new ProviderError("busy", msg, Number(data.retry_after ?? data.retryAfterSec) || undefined);
   if (status === 429) return new ProviderError("rate_limit", msg, Number(data.retry_after) || undefined);
   if (status === 404) return new ProviderError("not_found", msg);
   if (status === 501) return new ProviderError("not_supported", msg);

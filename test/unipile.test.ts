@@ -23,6 +23,7 @@ describe("Unipile v2", () => {
   });
   it("erkennt Limits als Fehlerart", () => {
     expect(toProviderError(429, {}).code).toBe("rate_limit");
+    expect(toProviderError(429, { type: "api/too_many_requests" }).code).toBe("busy");
     expect(toProviderError(400, { type: "errors/already_following" }).code).toBe("already_done");
     expect(toProviderError(422, { type: "errors/cannot_resend_yet" }).code).toBe("invite_limit");
   });
