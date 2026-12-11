@@ -30,6 +30,7 @@ Auf Wunsch vorerst **nicht** enthalten: HubSpot-Übergabe und Montagsmeldung.
 - **DSGVO**: Auskunft als Datei je Person, Löschen mit Sperrlisten-Eintrag ohne Namen
 - Passwort vergessen / zurücksetzen (per E-Mail), Login-Bremse, Impressum und Datenschutz (im Tool bearbeitbar)
 - **Oberfläche im CompLeadly-Stil**: weiße Kopfzeile mit Laufstatus, dunkle Seitenleiste mit Symbolen, Übersicht mit „Statistik heute“ und Aktivitäten, Kampagnenliste mit Status, Tagesfortschritt und Quoten, Kampagnen-Detail mit Schritt-Tabelle. Eigenes Logo, eigene Schrift (lokal eingebunden, kein Google Fonts).
+- **Claude-Zugang (MCP)**: eigener MCP-Server unter `/mcp`, Schlüssel je Nutzer mit Rechtestufe (lesen / bremsen), 11 Lese- und 4 Bremsen-Werkzeuge, nur eigene Konten, Protokoll aller Aufrufe. Anleitung und Ausbaustufen in `CLAUDE-ZUGANG.md`
 - Server-Paket: Docker Compose mit täglicher Datensicherung (14 Tage), Anleitung in `DEPLOY.md`
 
 ## Prüfung 11.12.2026 (Simulator, CompLeadly-Doku, Unipile v2)

@@ -20,6 +20,7 @@ import { isBlocked, planManualRun } from "@/engine/run";
 import { guessGender } from "@/engine/gender";
 import { dryRun } from "@/engine/dryrun";
 import { setSetting } from "@/engine/settings";
+import { createMcpToken, revokeMcpToken } from "@/mcp/tokens";
 
 const { users, linkedinAccounts, campaigns, leads, blocklist, runs } = schema;
 
@@ -542,4 +543,29 @@ export async function saveLegal(kind: "impressum" | "datenschutz", _prev: FormSt
   await setSetting(kind, text);
   revalidatePath(`/${kind}`);
   return { ok: "Gespeichert." };
+}
+
+/* ---------- Claude-Zugang (MCP) ---------- */
+
+export type TokenState = { ok?: string; error?: string; token?: string } | undefined;
+
+const tokenSchema = z.object({
+  name: z.string().trim().min(1, "Name fehlt").max(60),
+  scope: z.enum(["lesen", "bremsen"]),
+  days: z.coerce.number().int().refine((d) => [30, 90, 365].includes(d), "Gültigkeit wählen"),
+});
+
+export async function createClaudeToken(_prev: TokenState, formData: FormData): Promise<TokenState> {
+  const user = await requireUser();
+  const parsed = tokenSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { token } = await createMcpToken(user.id, parsed.data);
+  revalidatePath("/einstellungen");
+  return { ok: "Schlüssel angelegt. Er wird nur jetzt angezeigt.", token };
+}
+
+export async function revokeClaudeToken(tokenId: number) {
+  const user = await requireUser();
+  await revokeMcpToken(user.id, tokenId);
+  revalidatePath("/einstellungen");
 }

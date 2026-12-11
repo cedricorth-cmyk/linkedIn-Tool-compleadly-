@@ -1,11 +1,13 @@
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { activeAccount } from "@/lib/access";
 import { isLive } from "@/engine/providers";
 import { unipileConfigured } from "@/engine/unipile";
-import { simulateWarning } from "../actions";
-import { AccountForm, ImportForm, LiveForm, PasswordForm, PlanForm } from "./forms";
+import { revokeClaudeToken, simulateWarning } from "../actions";
+import { listMcpTokens } from "@/mcp/tokens";
+import { fmtDateTime } from "@/lib/format";
+import { AccountForm, ClaudeTokenForm, ImportForm, LiveForm, PasswordForm, PlanForm } from "./forms";
 import { todaysLimits } from "@/engine/limits";
 import { usedSince } from "@/engine/log";
 
@@ -16,7 +18,7 @@ const STATUS: Record<string, string> = {
   eingeschraenkt: "Von LinkedIn eingeschränkt",
 };
 
-const { campaigns } = schema;
+const { campaigns, mcpCalls } = schema;
 
 export default async function SettingsPage({ searchParams }: PageProps<"/einstellungen">) {
   const user = await requireUser();
@@ -31,6 +33,11 @@ export default async function SettingsPage({ searchParams }: PageProps<"/einstel
     ...todaysLimits(account.limits, account.rampStartedAt, now),
     invitesLast7Days: (await usedSince(account.id, new Date(now.getTime() - 7 * 86400_000))).invites,
   };
+  const [tokens, calls] = await Promise.all([
+    listMcpTokens(user.id),
+    db.select().from(mcpCalls).where(eq(mcpCalls.userId, user.id)).orderBy(desc(mcpCalls.id)).limit(10),
+  ]);
+  const mcpUrl = `${(process.env.APP_URL ?? "").replace(/\/$/, "")}/mcp`;
 
   return (
     <div className="max-w-3xl space-y-4">
@@ -91,6 +98,50 @@ export default async function SettingsPage({ searchParams }: PageProps<"/einstel
           </form>
         </section>
       )}
+
+
+      <section className="card space-y-3">
+        <h2 className="font-semibold">Claude-Zugang</h2>
+        <p className="text-sm text-slate-600">
+          Mit einem Schlüssel kann Claude deine Konten, Kampagnen, Leads, Antworten und Zahlen lesen. Mit „Lesen und bremsen“ kann Claude
+          zusätzlich pausieren, Kampagnen stoppen und Probeläufe starten. Senden, Fortsetzen und Limits erhöhen geht nur hier in der App.
+          Claude sieht nur deine eigenen Konten. Nach einem Passwortwechsel sind alle Schlüssel ungültig.
+        </p>
+        <ClaudeTokenForm mcpUrl={mcpUrl} />
+        {tokens.length > 0 && (
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-slate-500"><th>Name</th><th>Rechte</th><th>Gültig bis</th><th>Zuletzt genutzt</th><th /></tr></thead>
+            <tbody>
+              {tokens.map((t) => {
+                const active = !t.revokedAt && t.expiresAt > now;
+                return (
+                  <tr key={t.id} className={active ? "" : "text-slate-400"}>
+                    <td>{t.name} <span className="font-mono text-xs">{t.prefix}…</span></td>
+                    <td>{t.scope === "bremsen" ? "Lesen und bremsen" : "Nur lesen"}</td>
+                    <td>{t.revokedAt ? "widerrufen" : fmtDateTime(t.expiresAt)}</td>
+                    <td>{fmtDateTime(t.lastUsedAt)}</td>
+                    <td className="text-right">
+                      {active && (
+                        <form action={revokeClaudeToken.bind(null, t.id)}><button className="btn-secondary">Widerrufen</button></form>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+        {calls.length > 0 && (
+          <details className="text-sm">
+            <summary className="cursor-pointer text-slate-600">Letzte Aufrufe über Claude</summary>
+            <ul className="mt-2 space-y-1">
+              {calls.map((c) => (
+                <li key={c.id}>{fmtDateTime(c.createdAt)} · {c.tool} · {c.ok ? "ok" : `Fehler: ${c.error}`}</li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </section>
 
       <section className="card space-y-2">
         <h2 className="font-semibold">Eigenes Passwort</h2>
