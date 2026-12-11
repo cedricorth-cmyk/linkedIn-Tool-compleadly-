@@ -35,7 +35,7 @@ Auf Wunsch vorerst **nicht** enthalten: HubSpot-Übergabe und Montagsmeldung.
 ## Beim Unipile-Test zu prüfen
 
 - Profilbesucher: v2-Endpunkt `linkedin/analytics/profile-views`, ohne LinkedIn Premium eingeschränkt
-- Folgen von Personen: v2-Endpunkt `users/me/follow/{id}` (eingebaut). Unternehmensseiten folgen: bei Unipile nicht vorhanden, das Tool überspringt den Schritt und vermerkt es im Protokoll.
+- Folgen von Personen: v2-Endpunkt `users/me/follow/{id}` (eingebaut). Unternehmensseiten folgen: laut Unipile-Support über Firmenprofil-ID + `users/me/follow/{id}` (eingebaut, im Test prüfen). Einladungen zur Firmenseite: v2 `linkedin/company/{id}/follow-requests` (nur Seiten-Admins, monatliches Kontingent; noch nicht eingebaut).
 - Einladungen zurückziehen: v2 `relation-requests/{id}/cancel` (eingebaut)
 - Liken: GET Beiträge, dann Reaktion mit `social_id` (laut Doku)
 - InMail: neuer Chat mit `linkedin[inmail]=true`, braucht Premium. Feldnamen für „offenes Profil“ und Betreff prüfen.
@@ -44,7 +44,7 @@ Auf Wunsch vorerst **nicht** enthalten: HubSpot-Übergabe und Montagsmeldung.
 
 ## Später
 
-- Einladungen zur Unternehmensseite: bietet Unipile nicht an
+- Einladungen zur Unternehmensseite einbauen (v2 `follow-requests`)
 - HubSpot-Übergabe, Montagsmeldung, KI-Personalisierung
 
 ## Offene Fragen

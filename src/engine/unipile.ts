@@ -151,9 +151,11 @@ export class UnipileProvider implements LinkedInProvider {
     return true;
   }
 
-  async followCompany(): Promise<void> {
-    // Unipile v2 hat dafür keinen eigenen Endpunkt (Version 2 des Tools, ggf. über Proxy-Anfrage)
-    throw new ProviderError("not_supported", "Unternehmensseiten folgen ist über Unipile nicht verfügbar");
+  async followCompany(companyProviderId: string): Promise<void> {
+    // Laut Unipile-Support (11.12.2026): ID aus "Get a Company Profile" holen und an "Follow a User" übergeben
+    const company = await call("GET", this.p(`/linkedin/company/${encodeURIComponent(companyProviderId)}`));
+    const id = str(company.id) ?? (typeof company.id === "number" ? String(company.id) : null) ?? companyProviderId;
+    await call("POST", this.p(`/users/me/follow/${encodeURIComponent(id)}`));
   }
 
   async invite(providerId: string) {
