@@ -116,6 +116,8 @@ export type CampaignAdvanced = {
   withdrawOnlyOwn?: boolean;
   /** Kampagnennachrichten: nicht senden, wenn die Überschrift eines dieser Wörter enthält */
   messageExcludeWords?: string[];
+  /** Besuchen: nur Männer, nur Frauen oder nur Personen mit erkanntem Geschlecht (Anrede möglich) */
+  gender?: "alle" | "m" | "w" | "bekannt";
   /** Zielgruppe zu Ende: nur melden oder Kampagne abschalten (und Mail) */
   onExhausted?: "melden" | "abschalten";
 };

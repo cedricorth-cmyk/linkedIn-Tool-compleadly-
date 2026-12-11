@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import { executeRun, planManualRun } from "@/engine/run";
 import { SimulatedProvider, simAcceptedAt } from "@/engine/simulator";
 import { seededRng } from "@/engine/rng";
-import { headlineSkip, messageSkip, parseWords, profileSkip } from "@/engine/filters";
+import { genderSkip, headlineSkip, messageSkip, parseWords, profileSkip } from "@/engine/filters";
 import { addLead, noSleep, resetDb, setup } from "./helpers";
 
 const { leads, messages, campaigns } = schema;
@@ -36,6 +36,15 @@ describe("Filter (rein)", () => {
     expect(profileSkip(adv, { premium: true, connections: 20, followers: 500, headline: null })).toMatch(/Kontakte/);
     expect(profileSkip(adv, { premium: true, connections: 200, followers: 10, headline: null })).toMatch(/Follower/);
     expect(messageSkip({ messageExcludeWords: ["recruit"] }, { headline: "Senior Recruiter", company: null })).toMatch(/recruit/);
+  });
+
+  it("Geschlechtsfilter", () => {
+    expect(genderSkip(undefined, null)).toBeNull();
+    expect(genderSkip({ gender: "alle" }, null)).toBeNull();
+    expect(genderSkip({ gender: "bekannt" }, "w")).toBeNull();
+    expect(genderSkip({ gender: "bekannt" }, null)).toBe("Geschlecht unsicher");
+    expect(genderSkip({ gender: "m" }, "w")).toMatch(/Männer/);
+    expect(genderSkip({ gender: "w" }, "w")).toBeNull();
   });
 });
 

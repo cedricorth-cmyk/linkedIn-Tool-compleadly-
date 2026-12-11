@@ -27,7 +27,7 @@ import { berlinDay, berlinTime, startOfBerlinDay } from "./time";
 import { killSwitch } from "./settings";
 import { isSalesNavUrl } from "@/lib/search-links";
 import { NotApproved, isApproved, type Approval } from "./approved";
-import { headlineSkip, messageSkip, profileSkip } from "./filters";
+import { genderSkip, headlineSkip, messageSkip, profileSkip } from "./filters";
 import { sendMail } from "./notify";
 
 const { leads, runs, linkedinAccounts, campaigns, messages, blocklist } = schema;
@@ -327,7 +327,7 @@ async function stepVisitAndFollow(ctx: Ctx) {
       continue;
     }
     // Überschrift aus der Suche passt nicht: gar nicht erst besuchen (spart Besuche)
-    const pre = headlineSkip(adv, lead.headline);
+    const pre = genderSkip(adv, lead.gender) ?? headlineSkip(adv, lead.headline);
     if (pre) {
       await db.update(leads).set({ skipReason: pre }).where(eq(leads.id, lead.id));
       await skipped(ctx, lead.id, "Besuchen", pre);

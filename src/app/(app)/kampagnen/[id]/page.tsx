@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { and, asc, count, desc, eq, gte, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, max } from "drizzle-orm";
 import { CalendarClock, Eye, FlaskConical, Gauge, History, ListChecks, Mail, MailPlus, Play, Power, Send, ThumbsUp, Building2, UserPlus, Undo2, Zap } from "lucide-react";
 import { db, schema } from "@/db";
 import { fmtDateTime } from "@/lib/format";
@@ -11,7 +11,7 @@ import { deleteCampaign, dryRunCampaign, startRunNow, toggleCampaign } from "../
 import { ConfirmButton } from "@/components/confirm-button";
 import { LeadImportForm } from "./form";
 import { CAMPAIGN_FUNCTIONS } from "@/lib/campaign-functions";
-import { ChevronRight } from "lucide-react";
+import { CheckCircle2, ChevronRight } from "lucide-react";
 
 export default async function CampaignPage({ params, searchParams }: PageProps<"/kampagnen/[id]">) {
   const user = await requireUser();
@@ -23,11 +23,24 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   const fehlt = typeof fehltRaw === "string" ? fehltRaw.slice(0, 40) : null;
   const since = startOfBerlinDay(new Date());
   const L = schema.logEntries;
-  const [todayByAction, [lastLog], [nextRun]] = await Promise.all([
+  const [todayByAction, [lastLog], [nextRun], bySource, lastByAction] = await Promise.all([
     db.select({ action: L.action, n: count() }).from(L).where(and(eq(L.campaignId, campaign.id), gte(L.createdAt, since))).groupBy(L.action),
     db.select({ at: L.createdAt }).from(L).where(eq(L.campaignId, campaign.id)).orderBy(desc(L.createdAt)).limit(1),
     db.select().from(schema.runs).where(and(eq(schema.runs.campaignId, campaign.id), inArray(schema.runs.status, ["geplant", "laeuft"]))).orderBy(asc(schema.runs.plannedAt)).limit(1),
+    // Einladungen an Profilbesucher getrennt zählen (gleiche Protokoll-Aktion wie „Vernetzen“)
+    db.select({ n: count() }).from(L).innerJoin(schema.leads, eq(L.leadId, schema.leads.id))
+      .where(and(eq(L.campaignId, campaign.id), gte(L.createdAt, since), eq(L.action, "Einladung gesendet"), eq(schema.leads.source, "profilbesucher"))),
+    db.select({ action: L.action, at: max(L.createdAt) }).from(L).where(eq(L.campaignId, campaign.id)).groupBy(L.action),
   ]);
+  const visitorInvites = bySource[0]?.n ?? 0;
+  const doneToday = (key: string, action?: string) => {
+    if (!action) return 0;
+    const n = todayByAction.find((x) => x.action === action)?.n ?? 0;
+    if (key === "profilbesucher") return visitorInvites;
+    if (key === "einladen") return Math.max(0, n - visitorInvites);
+    return n;
+  };
+  const lastAt = (action?: string) => lastByAction.find((x) => x.action === action)?.at ?? null;
   const t = (a: string) => todayByAction.find((x) => x.action === a)?.n ?? 0;
   const s = campaign.settings;
   const steps = [
@@ -96,12 +109,36 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         <h2 className="border-b border-slate-100 px-4 py-3 font-semibold">Funktionen</h2>
         <ul>
           {CAMPAIGN_FUNCTIONS.map((f) => {
-            const off = f.max ? f.max(campaign.settings) <= 0 : false;
+            const limit = f.max ? f.max(campaign.settings) : 0;
+            const off = f.max ? limit <= 0 : false;
+            const done = doneToday(f.key, f.action);
+            const pct = limit > 0 ? Math.min(100, Math.round((done / limit) * 100)) : 0;
+            const last = lastAt(f.action);
+            const exhausted = f.key === "besuchen" && campaign.searchExhaustedAt;
+            const status = !f.max ? null : off ? "Aus" : exhausted ? "Zielgruppe abgearbeitet" : done >= limit ? "Tagespensum erreicht" : done > 0 ? "Läuft heute" : "Heute noch nichts";
             return (
               <li key={f.key} className="border-b border-slate-100 last:border-b-0">
                 <Link href={`/kampagnen/${campaign.id}/${f.key}`} className="flex items-center gap-3 px-4 py-3 !text-slate-800 hover:bg-slate-50">
                   <span className={`grid size-9 shrink-0 place-items-center rounded-lg ${off ? "bg-slate-100 text-slate-400" : "bg-emerald-50 text-emerald-600"}`}><f.Icon size={17} /></span>
-                  <span className={`flex-1 font-semibold ${off ? "text-slate-400" : ""}`}>{f.name}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className={`block font-semibold ${off ? "text-slate-400" : ""}`}>{f.name}</span>
+                    {status && !off && (
+                      <span className="flex items-center gap-1 text-xs text-slate-500">
+                        {(done >= limit || exhausted) && <CheckCircle2 size={12} className="text-emerald-600" aria-hidden />}
+                        {status}{last ? ` · zuletzt ${fmtDateTime(last)}` : ""}
+                      </span>
+                    )}
+                  </span>
+                  {f.max && !off && (
+                    <span className="hidden w-48 shrink-0 sm:block">
+                      <span className="flex items-center gap-2">
+                        <span className="h-1.5 flex-1 rounded-full bg-slate-100"><span className={`block h-1.5 rounded-full ${pct >= 100 ? "bg-emerald-500" : "bg-brand"}`} style={{ width: `${pct}%` }} /></span>
+                        <span className="w-9 text-right text-xs font-semibold text-slate-600">{pct} %</span>
+                      </span>
+                      <span className="block text-[11px] text-slate-500">heute {done} {f.unit} · Limit {limit}</span>
+                    </span>
+                  )}
+                  {f.max && !off && <span className="text-xs font-semibold text-slate-600 sm:hidden">{done}/{limit}</span>}
                   {off && <span className="text-xs text-slate-400">aus</span>}
                   <ChevronRight size={18} className="text-slate-400" aria-hidden />
                 </Link>

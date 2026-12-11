@@ -17,6 +17,7 @@ Auf Wunsch vorerst **nicht** enthalten: HubSpot-Übergabe und Montagsmeldung.
 - Mehrere Nutzer, jeder mit eigenen LinkedIn-Konten. Jeder sieht nur seine Daten. Verwalter legen Nutzer und Konten unter „Verwaltung“ an.
 - Kampagnen je Konto: anlegen (leer oder Einstellungen kopieren), bearbeiten, löschen, starten, stoppen, „Jetzt laufen lassen“
 - **Keine vorgebauten Nachrichtentexte.** Jede Kampagne bekommt eigene Texte. Ohne Text lässt sich die Kampagne nicht aktivieren und der Schritt wird übersprungen.
+- Kampagnenseite wie CompLeadly: je Funktion Tagesfortschritt (heute X von Limit, Balken), Status und letzte Aktivität. Funktionsseiten mit Reitern „Funktion“ und „Erweitert“ (Zahl der aktiven Filter am Reiter), Geschlechtsfilter beim Besuchen, Datumshinweis beim Zurückziehen, Zeichenzähler bei Texten. CompLeadly-Rundgang: /mnt/project-files/compleadly/compleadly-rundgang.md
 - Platzhalter `{{anrede}}`, `{{vorname}}`, `{{nachname}}`, `{{firma}}`, `{{absender}}` mit Live-Vorschau
 - Zielgruppe: mehrere LinkedIn-Suchlinks je Kampagne (werden nacheinander abgearbeitet), dazu Lead-Import per CSV. Dubletten und Gesperrte werden übersprungen.
 - Ablauf je Lauf: Profilbesucher einladen, Besuchen und Folgen, **InMails an offene Profile**, Einladungen, Zurückziehen, Nachricht 1, Nachricht 2, **Beiträge liken**, **Unternehmensseiten folgen**

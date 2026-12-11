@@ -102,6 +102,7 @@ const campaignSchema = z.object({
   advRequireWords: z.string().max(2000), advExcludeWords: z.string().max(2000), advMessageExcludeWords: z.string().max(2000),
   advInviteNote: z.string().trim().max(300, "Die Notiz darf höchstens 300 Zeichen haben"),
   advOnExhausted: z.enum(["melden", "abschalten"]),
+  advGender: z.enum(["alle", "m", "w", "bekannt"]),
   windowStart: time, windowEnd: time,
   message1: z.string().trim().max(8000),
   message2: z.string().trim().max(8000),
@@ -126,6 +127,7 @@ function campaignFormValues(c: typeof campaigns.$inferSelect): Record<string, st
     advRequireWords: (a.requireWords ?? []).join(", "), advExcludeWords: (a.excludeWords ?? []).join(", "),
     advMessageExcludeWords: (a.messageExcludeWords ?? []).join(", "),
     advInviteNote: a.inviteNote ?? "", advOnExhausted: a.onExhausted ?? "melden",
+    advGender: a.gender ?? "alle",
   };
 }
 
@@ -211,6 +213,7 @@ export async function saveCampaign(campaignId: number, _prev: FormState, formDat
         withdrawOnlyOwn: v.advWithdrawOnlyOwn,
         messageExcludeWords: parseWords(v.advMessageExcludeWords),
         onExhausted: v.advOnExhausted,
+        gender: v.advGender,
       },
     },
     inmailSubject: v.inmailSubject,
