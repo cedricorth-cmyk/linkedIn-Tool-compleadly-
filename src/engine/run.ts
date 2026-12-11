@@ -204,6 +204,11 @@ async function findLeadByProfile(accountId: number, p: { providerId?: string | n
 }
 
 /** Legt eine Person an oder findet sie. Bekannte Personen (aus jeder Kampagne) werden nicht doppelt angelegt. */
+function hiddenName(p: { firstName: string; lastName: string }) {
+  const full = `${p.firstName} ${p.lastName}`.trim().toLowerCase();
+  return !full || full === "linkedin member" || full === "linkedin-mitglied" || full === "linkedin mitglied";
+}
+
 async function upsertLead(ctx: Ctx, p: Profile, source: "zielgruppe" | "profilbesucher"): Promise<{ lead: Lead; created: boolean }> {
   const existing = await findLeadByProfile(ctx.account.id, p);
   if (existing) return { lead: existing, created: false };
@@ -237,6 +242,7 @@ async function stepVisitors(ctx: Ctx) {
   let done = 0;
   for (const v of viewers) {
     if (done >= max || ctx.budget.invites <= 0) break;
+    if (hiddenName(v)) continue;
     const { lead } = await upsertLead(ctx, v, "profilbesucher");
     if (!lead || lead.skipReason || !["neu", "besucht"].includes(lead.status)) continue;
     if (await isBlocked(ctx.account.id, lead)) {
@@ -362,6 +368,8 @@ async function fillFromSearch(ctx: Ctx, needed: number) {
     const url = urls[c.searchIndex];
     const res = await guarded(ctx, () => ctx.deps.provider.search(url, c.searchCursor));
     for (const p of res.profiles) {
+      // Außerhalb des Netzwerks zeigt LinkedIn nur „LinkedIn Member“: nicht ansprechbar, überspringen
+      if (hiddenName(p)) continue;
       if (await isBlocked(ctx.account.id, p)) continue;
       await upsertLead(ctx, p, "zielgruppe");
     }
