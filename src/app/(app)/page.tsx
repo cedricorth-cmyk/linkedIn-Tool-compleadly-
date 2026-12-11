@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
-import { CalendarClock, ChevronLeft, ChevronRight, Eye, Info, MailPlus, MessageSquareReply, Send, UserCheck, UserPlus } from "lucide-react";
+import { ArrowRight, Building2, CalendarClock, Check, ChevronLeft, ChevronRight, Eye, Info, MailPlus, MessageSquareReply, Send, ThumbsUp, Undo2, UserCheck, UserPlus } from "lucide-react";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { activeAccount } from "@/lib/access";
@@ -21,18 +21,18 @@ const TILES = [
 ];
 
 /** Was in „Aktivitäten“ als Ergebnis je Person erscheint */
-const RESULT: Record<string, { text: string; tone: string }> = {
-  "Profil besucht": { text: "Profil besucht", tone: "text-slate-600" },
-  Gefolgt: { text: "Gefolgt", tone: "text-slate-600" },
-  "Einladung gesendet": { text: "Vernetzung gesendet", tone: "text-emerald-700" },
-  "Einladung zurückgezogen": { text: "Einladung zurückgezogen", tone: "text-slate-600" },
-  "Nachricht 1 gesendet": { text: "Kampagnennachricht 1 gesendet", tone: "text-emerald-700" },
-  "Nachricht 2 gesendet": { text: "Kampagnennachricht 2 gesendet", tone: "text-emerald-700" },
-  "InMail gesendet": { text: "InMail gesendet", tone: "text-emerald-700" },
-  "Beitrag geliked": { text: "Beitrag geliked", tone: "text-slate-600" },
-  "Unternehmensseite gefolgt": { text: "Firma gefolgt", tone: "text-slate-600" },
-  "Antwort erhalten": { text: "Hat geantwortet", tone: "text-brand" },
-  Übersprungen: { text: "Übersprungen", tone: "text-amber-700" },
+const RESULT: Record<string, { text: string; tone: string; Icon: typeof Check; dot: string }> = {
+  "Profil besucht": { text: "Profil besucht", tone: "text-slate-600", Icon: Eye, dot: "bg-sky-500" },
+  Gefolgt: { text: "Gefolgt", tone: "text-slate-600", Icon: UserCheck, dot: "bg-sky-500" },
+  "Einladung gesendet": { text: "Vernetzung gesendet", tone: "text-emerald-700", Icon: Check, dot: "bg-emerald-500" },
+  "Einladung zurückgezogen": { text: "Einladung zurückgezogen", tone: "text-slate-600", Icon: Undo2, dot: "bg-slate-400" },
+  "Nachricht 1 gesendet": { text: "Kampagnennachricht 1 gesendet", tone: "text-emerald-700", Icon: Check, dot: "bg-emerald-500" },
+  "Nachricht 2 gesendet": { text: "Kampagnennachricht 2 gesendet", tone: "text-emerald-700", Icon: Check, dot: "bg-emerald-500" },
+  "InMail gesendet": { text: "InMail gesendet", tone: "text-emerald-700", Icon: Check, dot: "bg-emerald-500" },
+  "Beitrag geliked": { text: "Beitrag geliked", tone: "text-slate-600", Icon: ThumbsUp, dot: "bg-violet-500" },
+  "Unternehmensseite gefolgt": { text: "Firma gefolgt", tone: "text-slate-600", Icon: Building2, dot: "bg-violet-500" },
+  "Antwort erhalten": { text: "Hat geantwortet", tone: "text-brand", Icon: MessageSquareReply, dot: "bg-orange-500" },
+  Übersprungen: { text: "Übersprungen", tone: "text-amber-700", Icon: ArrowRight, dot: "bg-brand" },
 };
 
 /** Farbe je Funktion bei „Übersprungene Profile“ */
@@ -162,9 +162,9 @@ export default async function Overview({ searchParams }: PageProps<"/">) {
       <div className="card">
         <h2 className="mb-3 text-lg font-bold">Stand</h2>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat href="/antworten" label="Offene Antworten" value={openReplies.n} />
-          <Stat href="/leads?status=vernetzt" label="Vernetzt über das Tool" value={connected.n} note={connectedToday.n ? `+${connectedToday.n} heute` : undefined} />
-          <Stat href="/leads?status=eingeladen" label="Offene Einladungen" value={pending.n} note={`Stand ${fmtDate(now)}`} />
+          <Stat href="/antworten" label="Offene Antworten" value={openReplies.n} Icon={MessageSquareReply} />
+          <Stat href="/leads?status=vernetzt" label="Vernetzt über das Tool" Icon={UserCheck} value={connected.n} note={connectedToday.n ? `+${connectedToday.n} heute` : undefined} />
+          <Stat href="/leads?status=eingeladen" label="Offene Einladungen" Icon={UserPlus} value={pending.n} note={`Stand ${fmtDate(now)}`} />
           <div className="rounded-xl border border-slate-200 p-3">
             <p className="text-xs font-medium text-slate-600">Annahmerate (30 Tage)</p>
             <p className="mt-1 text-2xl font-bold">{rate === null ? "–" : `${rate.toFixed(1).replace(".", ",")} %`}</p>
@@ -239,9 +239,10 @@ export default async function Overview({ searchParams }: PageProps<"/">) {
             const why = e.action === "Übersprungen" ? e.detail?.split(" · ")[1] : null;
             return (
               <li key={e.id} className="flex items-center gap-3 py-2.5">
+                <span className={`grid size-8 shrink-0 place-items-center rounded-full text-white ${r.dot}`}><r.Icon size={16} strokeWidth={2.5} aria-hidden /></span>
                 <Link href={`/leads/${e.leadId}`} className="min-w-0 flex-1 !text-slate-800">
                   <span className="block truncate font-semibold">{first} {last}</span>
-                  <span className={`text-sm ${r.tone}`}>{r.text}{why ? `: ${why}` : ""}</span>
+                  <span className="block truncate text-sm"><span className={`font-medium ${r.tone}`}>{r.text}{why ? ":" : ""}</span>{why ? <span className="text-slate-500"> {why}</span> : null}</span>
                 </Link>
                 <span className="shrink-0 text-xs text-slate-500">{time.format(e.createdAt)}</span>
                 {e.detail && <span title={e.detail} className="shrink-0 text-slate-400"><Info size={16} aria-label={e.detail} /></span>}
@@ -256,10 +257,10 @@ export default async function Overview({ searchParams }: PageProps<"/">) {
   );
 }
 
-function Stat({ label, value, note, href }: { label: string; value: number | string; note?: string; href: string }) {
+function Stat({ label, value, note, href, Icon }: { label: string; value: number | string; note?: string; href: string; Icon: typeof Check }) {
   return (
     <Link href={href} className="block rounded-xl border border-slate-200 p-3 !text-slate-800 hover:border-brand/40">
-      <p className="text-xs font-medium text-slate-600">{label}</p>
+      <p className="flex items-center gap-1.5 text-xs font-medium text-slate-600"><Icon size={14} className="text-brand" aria-hidden /> {label}</p>
       <p className="mt-1 text-2xl font-bold">{value}</p>
       {note && <p className="text-xs text-slate-500">{note}</p>}
     </Link>
