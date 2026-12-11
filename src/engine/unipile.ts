@@ -188,8 +188,17 @@ export class UnipileProvider implements LinkedInProvider {
   }
 
   async relations(limit: number): Promise<Relation[]> {
-    const data = await call("GET", this.p("/users/me/relations"), { query: { limit } });
-    return list(data).map((r) => {
+    // Unipile v2 erlaubt nur kleine Seiten (über 25 je Seite gibt es 400), daher blättern
+    const raw: Json[] = [];
+    let cursor: string | null = null;
+    while (raw.length < limit) {
+      const data = await call("GET", this.p("/users/me/relations"), { query: { limit: Math.min(25, limit - raw.length), cursor: cursor ?? undefined } });
+      const page = list(data);
+      raw.push(...page);
+      cursor = str(data.next_cursor);
+      if (!cursor || !page.length) break;
+    }
+    return raw.map((r) => {
       const user = obj(r.user);
       return {
         providerId: String(user.id ?? r.id),
@@ -211,7 +220,7 @@ export class UnipileProvider implements LinkedInProvider {
 
   async repliedSince(providerId: string, chatId: string | null, since: Date): Promise<boolean> {
     if (!chatId) return false;
-    const data = await call("GET", this.p(`/chats/${encodeURIComponent(chatId)}/messages`), { query: { after: since.toISOString(), limit: 50 } });
+    const data = await call("GET", this.p(`/chats/${encodeURIComponent(chatId)}/messages`), { query: { after: since.toISOString(), limit: 25 } });
     return list(data).some((m) => {
       if (m.is_sender === true || m.is_sender === 1) return false;
       const sender = str(m.sender_id) ?? str(obj(m.sender).id);

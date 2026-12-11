@@ -13,7 +13,10 @@ import { readFileSync } from "node:fs";
 import { eq, isNotNull } from "drizzle-orm";
 import { db, schema } from "../src/db";
 import { nameKey, profileUrlFor, publicIdFromUrl } from "../src/engine/profile";
+import { ProviderError } from "../src/engine/provider";
 import { UnipileProvider, unipileConfigured, unipileGet } from "../src/engine/unipile";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const REASON = "Bereits über CompLeadly kontaktiert";
 type Json = Record<string, unknown>;
@@ -71,13 +74,22 @@ async function fromUnipile(dry: boolean, wanted: number | null) {
   for (const inbox of INBOXES) {
     let cursor: string | null = null;
     for (let page = 0; page < 100; page++) {
-      let data: Json;
-      try {
-        data = (await unipileGet(`/${acc}/inboxes/${inbox}/chats`, { limit: 100, cursor: cursor ?? undefined })) as Json;
-      } catch (e) {
-        console.log(`Postfach ${inbox}: ${(e as Error).message}`);
-        break;
+      let data: Json | null = null;
+      for (let attempt = 0; attempt < 4 && !data; attempt++) {
+        try {
+          data = (await unipileGet(`/${acc}/inboxes/${inbox}/chats`, { limit: 25, cursor: cursor ?? undefined })) as Json;
+        } catch (e) {
+          if (e instanceof ProviderError && e.code === "rate_limit" && attempt < 3) {
+            const wait = Math.max(e.retryAfterSec ?? 0, 60);
+            console.log(`Postfach ${inbox}: Unipile bremst, warte ${wait} s`);
+            await sleep(wait * 1000);
+            continue;
+          }
+          console.log(`Postfach ${inbox}: ${(e as Error).message}`);
+          break;
+        }
       }
+      if (!data) break;
       const items = (Array.isArray(data.data) ? data.data : []) as Json[];
       for (const c of items) {
         chats++;
@@ -90,6 +102,7 @@ async function fromUnipile(dry: boolean, wanted: number | null) {
       }
       cursor = s(data.next_cursor);
       if (!cursor || !items.length) break;
+      await sleep(3000 + Math.random() * 2000);
     }
   }
   console.log(`Chats: ${chats} gelesen, ${people} Personen, ${dry ? "würden gesperrt" : `${peopleNew} neu gesperrt`}`);
