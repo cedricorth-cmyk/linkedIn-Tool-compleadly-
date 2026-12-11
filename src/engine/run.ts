@@ -28,6 +28,7 @@ import type { Rng } from "./rng";
 import { berlinDay, berlinTime, startOfBerlinDay } from "./time";
 import { killSwitch } from "./settings";
 import { isSalesNavUrl } from "@/lib/search-links";
+import { parseSource } from "@/lib/lead-source";
 import { NotApproved, isApproved, type Approval } from "./approved";
 import { genderSkip, headlineSkip, messageSkip, profileSkip } from "./filters";
 import { sendMail } from "./notify";
@@ -246,6 +247,7 @@ async function upsertLead(ctx: Ctx, p: Profile, source: "zielgruppe" | "profilbe
     headline: p.headline, company: p.company ?? null,
     profileUrl: p.profileUrl || profileUrlFor(p.publicId ?? p.providerId),
     providerId: p.providerId, publicId: p.publicId, hasPhoto: p.hasPhoto, source,
+    audienceId: source === "zielgruppe" ? ctx.campaign.audienceId : null,
     status: p.isRelation ? "vernetzt" : p.invitationPending ? "eingeladen" : "neu",
     skipReason: p.isRelation ? "war schon vernetzt" : p.invitationPending ? "schon eingeladen" : null,
   }).onConflictDoNothing().returning();
@@ -254,6 +256,23 @@ async function upsertLead(ctx: Ctx, p: Profile, source: "zielgruppe" | "profilbe
     return { lead: again!, created: false };
   }
   return { lead, created: true };
+}
+
+/**
+ * Wessen Leads eine Funktion bearbeitet (Quelle je Funktion). Standard: die Personen dieser Kampagne.
+ * Zielgruppe / Profilbesucher / Vernetzte / Alle gelten für das ganze Konto, über Kampagnen hinweg.
+ * Gesperrte, geantwortete und übersprungene Personen filtern die Schritte selbst heraus.
+ */
+function fromSource(ctx: Ctx, fn: string) {
+  const src = parseSource(ctx.campaign.settings.sources?.[fn]);
+  const acc = eq(leads.accountId, ctx.account.id);
+  switch (src.kind) {
+    case "zielgruppe": return and(acc, eq(leads.audienceId, src.audienceId))!;
+    case "profilbesucher": return and(acc, eq(leads.source, "profilbesucher"))!;
+    case "vernetzte": return and(acc, inArray(leads.status, ["vernetzt", "nachricht1", "nachricht2", "geantwortet"]))!;
+    case "alle": return acc;
+    default: return eq(leads.campaignId, ctx.campaign.id);
+  }
 }
 
 /* ---------- 1. Profilbesucher einladen ---------- */
@@ -471,7 +490,7 @@ async function stepInvite(ctx: Ctx) {
   // Erst einladen, wenn der Besuch mindestens 2 Std. her ist (wirkt natürlicher)
   const visitedBefore = new Date(ctx.deps.now().getTime() - 2 * 3600_000);
   const candidates = await db.select().from(leads).where(and(
-    eq(leads.campaignId, ctx.campaign.id), eq(leads.status, "besucht"), isNull(leads.skipReason), lte(leads.visitedAt, visitedBefore),
+    fromSource(ctx, "einladen"), eq(leads.status, "besucht"), isNull(leads.skipReason), lte(leads.visitedAt, visitedBefore),
   )).orderBy(asc(leads.visitedAt)).limit(n * 2);
   let done = 0;
   for (const lead of candidates) {
@@ -501,7 +520,7 @@ async function stepInMail(ctx: Ctx) {
   if (ctx.account.linkedinPlan === "basic") return note(ctx, "inmailplan", "InMails brauchen LinkedIn Premium oder Sales Navigator, Schritt übersprungen");
   const visitedBefore = new Date(ctx.deps.now().getTime() - 2 * 3600_000);
   const candidates = await db.select().from(leads).where(and(
-    eq(leads.campaignId, ctx.campaign.id), eq(leads.status, "besucht"), eq(leads.openProfile, true), isNull(leads.skipReason),
+    fromSource(ctx, "inmail"), eq(leads.status, "besucht"), eq(leads.openProfile, true), isNull(leads.skipReason),
     isNull(leads.inmailAt), isNotNull(leads.providerId), lte(leads.visitedAt, visitedBefore),
   )).orderBy(asc(leads.visitedAt)).limit(n * 2);
   let done = 0;
@@ -651,7 +670,7 @@ async function stepMessage1(ctx: Ctx) {
   if (!ctx.campaign.message1.trim()) return note(ctx, "m1text", "Nachricht 1 hat keinen Text, Schritt übersprungen");
   const since = new Date(ctx.deps.now().getTime() - s.maxConnectionAgeDays * 86400_000);
   const candidates = await db.select().from(leads).where(and(
-    eq(leads.campaignId, ctx.campaign.id), eq(leads.status, "vernetzt"), isNull(leads.skipReason),
+    fromSource(ctx, "nachricht1"), eq(leads.status, "vernetzt"), isNull(leads.skipReason),
     isNull(leads.message1At), gte(leads.connectedAt, since),
   )).orderBy(asc(leads.connectedAt)).limit(n * 2);
   let done = 0;
@@ -685,7 +704,7 @@ async function stepMessage2(ctx: Ctx) {
   if (!ctx.campaign.message2.trim()) return note(ctx, "m2text", "Nachricht 2 hat keinen Text, Schritt übersprungen");
   const before = new Date(ctx.deps.now().getTime() - s.minDaysAfterMessage1 * 86400_000);
   const candidates = await db.select().from(leads).where(and(
-    eq(leads.campaignId, ctx.campaign.id), eq(leads.status, "nachricht1"), isNull(leads.skipReason),
+    fromSource(ctx, "nachricht2"), eq(leads.status, "nachricht1"), isNull(leads.skipReason),
     isNull(leads.repliedAt), isNull(leads.message2At), lte(leads.message1At, before),
   )).orderBy(asc(leads.message1At)).limit(n * 2);
   let done = 0;
@@ -719,7 +738,7 @@ async function stepLikePosts(ctx: Ctx) {
   if (max <= 0) return;
   const n = Math.max(0, max - (await countKindSince(ctx.account.id, "like", startOfBerlinDay(ctx.deps.now()))));
   const candidates = await db.select().from(leads).where(and(
-    eq(leads.campaignId, ctx.campaign.id), inArray(leads.status, ["vernetzt", "nachricht1", "nachricht2"]),
+    fromSource(ctx, "liken"), inArray(leads.status, ["vernetzt", "nachricht1", "nachricht2"]),
     isNull(leads.likedAt), isNull(leads.repliedAt), isNotNull(leads.providerId),
   )).orderBy(desc(leads.connectedAt)).limit(n * 2);
   let done = 0;
@@ -751,7 +770,7 @@ async function stepFollowCompany(ctx: Ctx) {
   if (max <= 0) return;
   const n = Math.max(0, max - (await countKindSince(ctx.account.id, "firma", startOfBerlinDay(ctx.deps.now()))));
   const candidates = await db.select().from(leads).where(and(
-    eq(leads.campaignId, ctx.campaign.id), isNotNull(leads.companyProviderId), isNull(leads.companyFollowedAt), isNull(leads.skipReason),
+    fromSource(ctx, "firmen"), isNotNull(leads.companyProviderId), isNull(leads.companyFollowedAt), isNull(leads.skipReason),
     inArray(leads.status, ["besucht", "eingeladen", "vernetzt", "nachricht1", "nachricht2"]),
   )).orderBy(asc(leads.visitedAt)).limit(n * 3);
   let done = 0;

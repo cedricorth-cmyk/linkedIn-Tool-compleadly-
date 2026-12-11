@@ -13,6 +13,7 @@ import { deleteCampaign, dryRunCampaign, startRunNow, toggleCampaign } from "../
 import { ConfirmButton } from "@/components/confirm-button";
 import { LeadImportForm } from "./form";
 import { campaignFunction } from "@/lib/campaign-functions";
+import { isSourceFn, sourceLabel } from "@/lib/lead-source";
 import { DEFAULT_ORDER, stepOrder } from "@/lib/step-order";
 import { CheckCircle2, ChevronRight, ListOrdered } from "lucide-react";
 
@@ -35,6 +36,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
       .where(and(eq(L.campaignId, campaign.id), gte(L.createdAt, since), eq(L.action, "Einladung gesendet"), eq(schema.leads.source, "profilbesucher"))),
     db.select({ action: L.action, at: max(L.createdAt) }).from(L).where(eq(L.campaignId, campaign.id)).groupBy(L.action),
   ]);
+  const audiences = await db.select({ id: schema.targetAudiences.id, name: schema.targetAudiences.name }).from(schema.targetAudiences).where(eq(schema.targetAudiences.accountId, campaign.accountId));
   const visitorInvites = bySource[0]?.n ?? 0;
   const doneToday = (key: string, action?: string) => {
     if (!action) return 0;
@@ -155,6 +157,11 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
                   <span className={`grid size-9 shrink-0 place-items-center rounded-lg ${off ? "bg-slate-100 text-slate-400" : "bg-emerald-50 text-emerald-600"}`}><f.Icon size={17} /></span>
                   <span className="min-w-0 flex-1">
                     <span className={`block font-semibold ${off ? "text-slate-400" : ""}`}>{f.name}</span>
+                    {(isSourceFn(f.key) || f.key === "besuchen") && !off && (
+                      <span className="block text-xs text-slate-500">
+                        Quelle: {f.key === "besuchen" ? (campaign.audienceId ? sourceLabel(`zielgruppe:${campaign.audienceId}`, audiences) : "keine Suche (nur importierte Leads)") : sourceLabel(s.sources?.[f.key], audiences)}
+                      </span>
+                    )}
                     {status && !off && (
                       <span className="flex items-center gap-1 text-xs text-slate-500">
                         {(done >= limit || exhausted) && <CheckCircle2 size={12} className="text-emerald-600" aria-hidden />}

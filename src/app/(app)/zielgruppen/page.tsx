@@ -26,7 +26,10 @@ export default async function AudiencesPage() {
     <div className="max-w-4xl space-y-4">
       <div>
         <h1 className="h1">Zielgruppen</h1>
-        <p className="text-sm text-slate-500">Benannte Suchlinks, die du in den Kampagnen bei „Besuchen und Folgen“ auswählst. Eine Zielgruppe kann in mehreren Kampagnen genutzt werden.</p>
+        <p className="text-sm text-slate-500">
+          Eine Zielgruppe ist eine benannte Liste von LinkedIn-Suchen (z. B. „Geschäftsführer Maschinenbau, 2. Grad“). Eine Kampagne nutzt genau eine Zielgruppe und besucht daraus Personen.
+          Die Zielgruppe wählst du oben auf der Seite der Kampagne. Tippe auf eine Zielgruppe, um Suchlinks, Treffer und Stand zu sehen.
+        </p>
       </div>
       <section className="card overflow-hidden p-0">
         {audiences.length === 0 && <p className="p-4 text-sm text-slate-500">Noch keine Zielgruppe angelegt.</p>}

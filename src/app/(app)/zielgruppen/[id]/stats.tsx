@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { and, count, desc, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { fmtDate } from "@/lib/format";
+import { fmtDate, fmtDateTime } from "@/lib/format";
 import { StatusBadge } from "@/components/badges";
 
 const { leads } = schema;
@@ -13,12 +13,14 @@ export async function AudienceStats({ camps, links }: { camps: Camp[]; links: nu
   if (camps.length === 0) return null;
   const ids = camps.map((c) => c.id);
   const inAud = inArray(leads.campaignId, ids);
-  const [byStatus, reasons, recent] = await Promise.all([
+  const [byStatus, reasons, recent, searches] = await Promise.all([
     db.select({ status: leads.status, skipped: sql<boolean>`${leads.skipReason} is not null`, n: count() }).from(leads).where(inAud)
       .groupBy(leads.status, sql`${leads.skipReason} is not null`),
     db.select({ reason: leads.skipReason, n: count() }).from(leads).where(and(inAud, isNotNull(leads.skipReason)))
       .groupBy(leads.skipReason).orderBy(desc(count())).limit(12),
     db.select().from(leads).where(inAud).orderBy(desc(leads.createdAt), desc(leads.id)).limit(15),
+    db.select({ id: schema.logEntries.id, at: schema.logEntries.createdAt, detail: schema.logEntries.detail }).from(schema.logEntries)
+      .where(and(inArray(schema.logEntries.campaignId, ids), eq(schema.logEntries.action, "Suche"))).orderBy(desc(schema.logEntries.createdAt)).limit(8),
   ]);
   const sum = (f: (r: (typeof byStatus)[number]) => boolean) => byStatus.filter(f).reduce((a, r) => a + r.n, 0);
   const total = sum(() => true);
@@ -56,6 +58,17 @@ export async function AudienceStats({ camps, links }: { camps: Camp[]; links: nu
                 ? <span className="text-amber-700">alle Suchlinks durch seit {fmtDate(c.searchExhaustedAt)}</span>
                 : <span className="text-slate-600">Suchlink {Math.min(c.searchIndex + 1, links)} von {links} in Arbeit</span>}
             </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="card space-y-2">
+        <h2 className="font-semibold">Letzte Suchen</h2>
+        <p className="text-xs text-slate-500">Was die Suche zuletzt geliefert hat: Treffer, davon neu, schon bekannt oder auf der Sperrliste (z. B. aus CompLeadly).</p>
+        {searches.length === 0 && <p className="text-sm text-slate-500">Noch keine Suche gelaufen.</p>}
+        <ul className="divide-y divide-slate-100 text-sm">
+          {searches.map((x) => (
+            <li key={x.id} className="py-1.5"><span className="text-xs text-slate-500">{fmtDateTime(x.at)}</span><br />{x.detail}</li>
           ))}
         </ul>
       </section>

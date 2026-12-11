@@ -10,6 +10,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import bcrypt from "bcryptjs";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { isSourceFn, parseSource } from "@/lib/lead-source";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { createSession, destroySession, requireAdmin, requireUser } from "@/lib/auth";
@@ -188,6 +189,18 @@ export async function saveCampaign(campaignId: number, _prev: FormState, formDat
   }
   const searchChanged = urls.join("\n") !== campaign.searchUrls.join("\n");
   // Tageslimit automatisch oder von Hand (je Funktionsseite)
+  // Quelle je Funktion (nur die Funktion, deren Seite abgeschickt wurde)
+  const sources = { ...campaign.settings.sources };
+  const srcFn = String(formData.get("_srcFn") ?? "");
+  if (sent.has("source") && isSourceFn(srcFn)) {
+    const src = String(formData.get("source") ?? "kampagne");
+    const p = parseSource(src);
+    if (p.kind === "zielgruppe") {
+      const [a] = await db.select({ id: targetAudiences.id }).from(targetAudiences).where(and(eq(targetAudiences.id, p.audienceId), eq(targetAudiences.accountId, campaign.accountId)));
+      if (!a) return { error: "Zielgruppe nicht gefunden" };
+    }
+    if (p.kind === "kampagne") delete sources[srcFn]; else sources[srcFn] = src;
+  }
   const autoSettings = { ...campaign.settings.auto };
   const fnKey = String(formData.get("_fn") ?? "");
   if (sent.has("autoMode") && (AUTO_FNS as string[]).includes(fnKey)) autoSettings[fnKey as AutoFn] = formData.get("autoMode") === "auto";
@@ -202,6 +215,7 @@ export async function saveCampaign(campaignId: number, _prev: FormState, formDat
     message2: v.message2,
     settings: {
       auto: autoSettings,
+      ...(Object.keys(sources).length ? { sources } : {}),
       visitorInvites: { max: v.visitorInvitesMax },
       visitFollow: { min: v.visitFollowMin, max: v.visitFollowMax },
       invites: { min: v.invitesMin, max: v.invitesMax },

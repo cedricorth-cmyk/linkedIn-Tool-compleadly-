@@ -6,6 +6,7 @@ import type { Campaign } from "@/db/schema";
 import { WEEKDAYS } from "@/lib/defaults";
 import { PLACEHOLDERS, renderMessage, textWarnings, unknownPlaceholders } from "@/lib/salutation";
 import { importLeads, saveCampaign } from "../../actions";
+import { isSourceFn, needsConnected, parseSource } from "@/lib/lead-source";
 
 export function LeadImportForm({ campaignId }: { campaignId: number }) {
   const [state, action, pending] = useActionState(importLeads.bind(null, campaignId), undefined);
@@ -87,13 +88,13 @@ const FIELDS: Record<string, string[]> = {
   allgemein: ["name", "weekdays", "windowStart", "windowEnd", "skipWithoutPhoto"],
   profilbesucher: ["visitorInvitesMax"],
   besuchen: ["audienceId", "visitFollowMin", "visitFollowMax", "advFollow", "advSkipNonPremium", "advMinConnections", "advMinFollowers", "advRequireWords", "advExcludeWords", "advOnExhausted", "advGender", "autoMode"],
-  inmail: ["inmailMax", "inmailSubject", "inmailText"],
-  einladen: ["invitesMin", "invitesMax", "advInviteSkipOpen", "advInviteNote", "autoMode"],
+  inmail: ["source", "inmailMax", "inmailSubject", "inmailText"],
+  einladen: ["source", "invitesMin", "invitesMax", "advInviteSkipOpen", "advInviteNote", "autoMode"],
   zurueckziehen: ["withdrawMax", "withdrawOlderThanDays", "advWithdrawOnlyOwn", "autoMode"],
-  nachricht1: ["message1Max", "message1MaxAge", "message1", "advMessageExcludeWords", "autoMode"],
-  nachricht2: ["message2Max", "message2MinDays", "message2", "advMessageExcludeWords", "autoMode"],
-  liken: ["likePostsMax"],
-  firmen: ["followCompanyMax"],
+  nachricht1: ["source", "message1Max", "message1MaxAge", "message1", "advMessageExcludeWords", "autoMode"],
+  nachricht2: ["source", "message2Max", "message2MinDays", "message2", "advMessageExcludeWords", "autoMode"],
+  liken: ["source", "likePostsMax"],
+  firmen: ["source", "followCompanyMax"],
 };
 
 const Hint = ({ children }: { children: React.ReactNode }) => <p className="text-sm text-slate-500">{children}</p>;
@@ -182,6 +183,31 @@ export function FunctionForm({ campaign, senderName, fn, audiences = [], autoTod
         </div>
       )}
 
+      {isSourceFn(fn) && (() => {
+        const cur = s.sources?.[fn] ?? "kampagne";
+        const hints: Record<string, string> = {
+          kampagne: "Nur Personen, die diese Kampagne selbst gefunden oder importiert hat.",
+          profilbesucher: "Nur Personen, die dein Profil angesehen haben (über alle Kampagnen).",
+          vernetzte: "Alle Personen, mit denen du vernetzt bist und die das Tool kennt (über alle Kampagnen).",
+          alle: "Alle Personen, die das Tool kennt (über alle Kampagnen). Gesperrte, schon Angeschriebene und Antwortende werden trotzdem übersprungen.",
+        };
+        const kind = parseSource(cur).kind;
+        return (
+          <section className="basis card space-y-2">
+            <h2 className="font-semibold">Quelle: an wen richtet sich diese Funktion?</h2>
+            <input type="hidden" name="_srcFn" value={fn} />
+            <select className="input" name="source" defaultValue={cur} aria-label="Quelle">
+              <option value="kampagne">Personen dieser Kampagne (Standard)</option>
+              {audiences.map((a) => <option key={a.id} value={`zielgruppe:${a.id}`}>Zielgruppe: {a.name}</option>)}
+              <option value="profilbesucher">Profilbesucher</option>
+              {(needsConnected(fn) || fn === "firmen") && <option value="vernetzte">Nur Vernetzte</option>}
+              <option value="alle">Alle Kontakte</option>
+            </select>
+            <Hint>{kind === "zielgruppe" ? "Nur Personen, die aus den Suchlinks dieser Zielgruppe stammen (über alle Kampagnen)." : hints[kind]}</Hint>
+          </section>
+        );
+      })()}
+
       {fn === "allgemein" && (
         <section className="card grid gap-4 md:grid-cols-2">
           <div>
@@ -228,10 +254,10 @@ export function FunctionForm({ campaign, senderName, fn, audiences = [], autoTod
       {fn === "besuchen" && (
         <>
           <section className="basis card space-y-2">
-            <h2 className="font-semibold">Zielgruppe</h2>
+            <h2 className="font-semibold">Quelle: Zielgruppe</h2>
             <label className="label" htmlFor="audienceId">Welche Zielgruppe soll besucht werden?</label>
             <select className="input" id="audienceId" name="audienceId" defaultValue={campaign.audienceId ?? ""}>
-              <option value="">Keine Zielgruppe gewählt</option>
+              <option value="">Keine Suche (nur importierte Leads)</option>
               {audiences.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.links} Suchlink{a.links === 1 ? "" : "s"})</option>)}
             </select>
             <Hint>
