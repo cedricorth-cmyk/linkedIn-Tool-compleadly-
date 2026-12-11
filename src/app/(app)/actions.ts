@@ -1,5 +1,6 @@
 "use server";
 
+import { parseWords } from "@/engine/filters";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -95,6 +96,12 @@ const campaignSchema = z.object({
   inmailSubject: z.string().trim().max(200).default(""),
   inmailText: z.string().trim().max(8000).default(""),
   skipWithoutPhoto: z.boolean(),
+  // Erweiterte Einstellungen
+  advFollow: z.boolean(), advSkipNonPremium: z.boolean(), advInviteSkipOpen: z.boolean(), advWithdrawOnlyOwn: z.boolean(),
+  advMinConnections: int(0, 30000), advMinFollowers: int(0, 1000000),
+  advRequireWords: z.string().max(2000), advExcludeWords: z.string().max(2000), advMessageExcludeWords: z.string().max(2000),
+  advInviteNote: z.string().trim().max(300, "Die Notiz darf höchstens 300 Zeichen haben"),
+  advOnExhausted: z.enum(["melden", "abschalten"]),
   windowStart: time, windowEnd: time,
   message1: z.string().trim().max(8000),
   message2: z.string().trim().max(8000),
@@ -103,6 +110,7 @@ const campaignSchema = z.object({
 /** Gespeicherte Kampagne in Formularwerten (Grundlage, wenn eine Funktionsseite nur ihre Felder schickt) */
 function campaignFormValues(c: typeof campaigns.$inferSelect): Record<string, string> {
   const s = c.settings;
+  const a = s.advanced ?? {};
   return {
     name: c.name, visitorInvitesMax: String(s.visitorInvites.max),
     visitFollowMin: String(s.visitFollow.min), visitFollowMax: String(s.visitFollow.max),
@@ -114,6 +122,20 @@ function campaignFormValues(c: typeof campaigns.$inferSelect): Record<string, st
     inmailSubject: c.inmailSubject, inmailText: c.inmailText,
     windowStart: s.window.start, windowEnd: s.window.end,
     message1: c.message1, message2: c.message2,
+    advMinConnections: String(a.minConnections ?? 0), advMinFollowers: String(a.minFollowers ?? 0),
+    advRequireWords: (a.requireWords ?? []).join(", "), advExcludeWords: (a.excludeWords ?? []).join(", "),
+    advMessageExcludeWords: (a.messageExcludeWords ?? []).join(", "),
+    advInviteNote: a.inviteNote ?? "", advOnExhausted: a.onExhausted ?? "melden",
+  };
+}
+
+/** Kästchen: nicht angehakt = fehlt im Formular. Gespeicherter Wert gilt, wenn die Seite das Feld nicht zeigt. */
+function campaignCheckboxes(c: typeof campaigns.$inferSelect): Record<string, boolean> {
+  const a = c.settings.advanced ?? {};
+  return {
+    skipWithoutPhoto: c.settings.skipWithoutPhoto,
+    advFollow: a.follow !== false, advSkipNonPremium: !!a.skipNonPremium,
+    advInviteSkipOpen: !!a.inviteSkipOpenProfiles, advWithdrawOnlyOwn: !!a.withdrawOnlyOwn,
   };
 }
 
@@ -123,14 +145,15 @@ export async function saveCampaign(campaignId: number, _prev: FormState, formDat
   // Jede Funktion hat eine eigene Seite und schickt nur ihre Felder (Liste in "_fields").
   // Alles andere bleibt, wie es gespeichert ist.
   const cur = campaignFormValues(campaign);
+  const boxes = campaignCheckboxes(campaign);
   const partial = formData.has("_fields");
-  const sent = new Set(partial ? formData.getAll("_fields").map(String) : [...Object.keys(cur), "searchUrls", "weekdays", "skipWithoutPhoto"]);
+  const sent = new Set(partial ? formData.getAll("_fields").map(String) : [...Object.keys(cur), "searchUrls", "weekdays", ...Object.keys(boxes)]);
   const pick = (k: string) => (sent.has(k) ? formData.get(k) ?? "" : cur[k]);
   const parsed = campaignSchema.safeParse({
     ...Object.fromEntries(Object.keys(cur).map((k) => [k, pick(k)])),
     searchUrls: String(sent.has("searchUrls") ? formData.get("searchUrls") ?? "" : campaign.searchUrls.join("\n")).split(/\s+/).map((x) => x.trim()).filter(Boolean),
     weekdays: sent.has("weekdays") ? formData.getAll("weekdays") : campaign.weekdays,
-    skipWithoutPhoto: sent.has("skipWithoutPhoto") ? formData.get("skipWithoutPhoto") === "on" : campaign.settings.skipWithoutPhoto,
+    ...Object.fromEntries(Object.entries(boxes).map(([k, v]) => [k, sent.has(k) ? formData.get(k) === "on" : v])),
   });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const v = parsed.data;
@@ -138,7 +161,7 @@ export async function saveCampaign(campaignId: number, _prev: FormState, formDat
     return { error: "„Von“ darf nicht größer sein als „bis“." };
   }
   if (v.windowStart >= v.windowEnd) return { error: "Das Zeitfenster muss vor dem Ende beginnen." };
-  const unknown = [...unknownPlaceholders(v.message1), ...unknownPlaceholders(v.message2), ...unknownPlaceholders(v.inmailText), ...unknownPlaceholders(v.inmailSubject)];
+  const unknown = [...unknownPlaceholders(v.advInviteNote), ...unknownPlaceholders(v.message1), ...unknownPlaceholders(v.message2), ...unknownPlaceholders(v.inmailText), ...unknownPlaceholders(v.inmailSubject)];
   if (unknown.length) return { error: `Unbekannter Platzhalter: ${unknown.join(", ")}` };
 
   // Zielgruppe gewählt: ihre Suchlinks gelten für die Kampagne
@@ -176,6 +199,19 @@ export async function saveCampaign(campaignId: number, _prev: FormState, formDat
       likePosts: { max: v.likePostsMax },
       followCompany: { max: v.followCompanyMax },
       inmail: { max: v.inmailMax },
+      advanced: {
+        follow: v.advFollow,
+        skipNonPremium: v.advSkipNonPremium,
+        minConnections: v.advMinConnections,
+        minFollowers: v.advMinFollowers,
+        requireWords: parseWords(v.advRequireWords),
+        excludeWords: parseWords(v.advExcludeWords),
+        inviteSkipOpenProfiles: v.advInviteSkipOpen,
+        inviteNote: v.advInviteNote,
+        withdrawOnlyOwn: v.advWithdrawOnlyOwn,
+        messageExcludeWords: parseWords(v.advMessageExcludeWords),
+        onExhausted: v.advOnExhausted,
+      },
     },
     inmailSubject: v.inmailSubject,
     inmailText: v.inmailText,

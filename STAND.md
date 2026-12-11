@@ -87,3 +87,11 @@ Ergebnis im Detail: `PRUEFUNG.md`. Behoben:
 ## Testdaten
 
 `SEED_PASSWORD=… npm run db:seed` legt erfundene Leads in zwei Kampagnen mit Beispieltexten an. Login `test@example.com` ist Verwalter, `kollege@example.com` ein zweiter Nutzer ohne Zugriff auf diese Daten.
+
+## Erweiterte Einstellungen je Funktion (11.12.2026, Branch claude/erweiterte-einstellungen)
+- Wie in CompLeadly: aufklappbarer Bereich „Erweiterte Einstellungen“ auf der Funktionsseite. Gespeichert in `settings.advanced` (jsonb, keine Migration).
+- Besuchen und Folgen: Folgen an/aus, ohne Premium überspringen, Mindestanzahl Kontakte/Follower, Pflicht- und Ausschlusswörter in der Überschrift (schon vor dem Besuch), Zielgruppe zu Ende: melden oder Kampagne abschalten + Mail.
+- Vernetzen: offene Profile auslassen, optionale Notiz (max. 300 Zeichen; Feldname in Unipile v2 im Test prüfen).
+- Zurückziehen: nur selbst verschickte Einladungen (Standard: aus = alle, wie bisher).
+- Kampagnennachricht 1/2: Ausschlusswörter in Überschrift oder Firma.
+- Logik in src/engine/filters.ts, Tests in test/erweitert.test.ts.

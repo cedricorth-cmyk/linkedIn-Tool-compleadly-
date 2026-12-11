@@ -27,6 +27,8 @@ import { berlinDay, berlinTime, startOfBerlinDay } from "./time";
 import { killSwitch } from "./settings";
 import { isSalesNavUrl } from "@/lib/search-links";
 import { NotApproved, isApproved, type Approval } from "./approved";
+import { headlineSkip, messageSkip, profileSkip } from "./filters";
+import { sendMail } from "./notify";
 
 const { leads, runs, linkedinAccounts, campaigns, messages, blocklist } = schema;
 
@@ -268,12 +270,13 @@ async function stepVisitors(ctx: Ctx) {
   }
 }
 
-async function invite(ctx: Ctx, lead: Lead): Promise<boolean> {
+async function invite(ctx: Ctx, lead: Lead, noteTemplate?: string): Promise<boolean> {
   if (!lead.providerId) return false;
+  const inviteNote = noteTemplate?.trim() ? renderMessage(noteTemplate, lead, ctx.account.senderName) : undefined;
   try {
-    const { invitationId } = await guarded(ctx, () => ctx.deps.provider.invite(lead.providerId!));
+    const { invitationId } = await guarded(ctx, () => ctx.deps.provider.invite(lead.providerId!, inviteNote));
     await db.update(leads).set({ status: "eingeladen", invitationId, invitedAt: ctx.deps.now() }).where(eq(leads.id, lead.id));
-    await log({ accountId: ctx.account.id, campaignId: ctx.campaign.id, leadId: lead.id, kind: "einladung", action: "Einladung gesendet", detail: `${lead.firstName} ${lead.lastName}` });
+    await log({ accountId: ctx.account.id, campaignId: ctx.campaign.id, leadId: lead.id, kind: "einladung", action: "Einladung gesendet", detail: `${lead.firstName} ${lead.lastName}${inviteNote ? " (mit Notiz)" : ""}` });
     ctx.budget.invites--;
     return true;
   } catch (e) {
@@ -294,6 +297,7 @@ async function invite(ctx: Ctx, lead: Lead): Promise<boolean> {
 /* ---------- 2. Besuchen und folgen ---------- */
 async function stepVisitAndFollow(ctx: Ctx) {
   const s = ctx.campaign.settings;
+  const adv = s.advanced;
   const n = pickCount(ctx.deps.rng, s.visitFollow.min, s.visitFollow.max, ctx.budget.visits);
   if (n <= 0) return;
   await fillFromSearch(ctx, n);
@@ -316,6 +320,13 @@ async function stepVisitAndFollow(ctx: Ctx) {
       ctx.summary.uebersprungen++;
       continue;
     }
+    // Überschrift aus der Suche passt nicht: gar nicht erst besuchen (spart Besuche)
+    const pre = headlineSkip(adv, lead.headline);
+    if (pre) {
+      await db.update(leads).set({ skipReason: pre }).where(eq(leads.id, lead.id));
+      ctx.summary.uebersprungen++;
+      continue;
+    }
     await checkpoint(ctx);
     let p: Profile;
     try {
@@ -329,7 +340,7 @@ async function stepVisitAndFollow(ctx: Ctx) {
     }
     const at = ctx.deps.now();
     const skipReason = p.isRelation ? "war schon vernetzt" : p.invitationPending ? "schon eingeladen"
-      : s.skipWithoutPhoto && !p.hasPhoto ? "kein Foto" : null;
+      : s.skipWithoutPhoto && !p.hasPhoto ? "kein Foto" : profileSkip(adv, p);
     await db.update(leads).set({
       status: p.isRelation ? "vernetzt" : p.invitationPending ? "eingeladen" : "besucht",
       visitedAt: at, hasPhoto: p.hasPhoto, openProfile: p.openProfile ?? lead.openProfile, providerId: p.providerId || lead.providerId, publicId: p.publicId ?? lead.publicId,
@@ -344,6 +355,7 @@ async function stepVisitAndFollow(ctx: Ctx) {
       ctx.summary.uebersprungen++;
       continue;
     }
+    if (adv?.follow === false) continue;
     try {
       await guarded(ctx, () => ctx.deps.provider.follow(p.providerId || lead.providerId!));
       await db.update(leads).set({ followedAt: ctx.deps.now() }).where(eq(leads.id, lead.id));
@@ -384,7 +396,7 @@ async function fillFromSearch(ctx: Ctx, needed: number) {
       .where(and(eq(leads.campaignId, c.id), eq(leads.status, "neu"), isNull(leads.skipReason))).limit(needed);
     if (open.length >= needed) return;
     if (c.searchExhaustedAt || c.searchIndex >= urls.length) {
-      return note(ctx, "exhausted", `Zielgruppe ${c.name} ist ausgeschöpft. Bitte neue Suchlinks eintragen oder Leads importieren.`);
+      return audienceExhausted(ctx);
     }
     const url = urls[c.searchIndex];
     // Sales-Navigator-Links gehen nur mit Sales-Navigator-Abo: sonst überspringen und Bescheid geben
@@ -436,8 +448,10 @@ async function stepInvite(ctx: Ctx) {
       continue;
     }
     if (s.skipWithoutPhoto && !lead.hasPhoto) continue;
+    // Offene Profile bekommen eine InMail statt einer Einladung
+    if (s.advanced?.inviteSkipOpenProfiles && lead.openProfile) continue;
     await checkpoint(ctx);
-    if (await invite(ctx, lead)) {
+    if (await invite(ctx, lead, s.advanced?.inviteNote)) {
       done++;
       ctx.summary.eingeladen++;
     }
@@ -507,6 +521,8 @@ async function stepWithdraw(ctx: Ctx) {
     const lead = await findLeadByProfile(ctx.account.id, { providerId: inv.providerId, publicId: inv.publicId });
     const sentAt = inv.sentAt ?? lead?.invitedAt;
     if (!sentAt || sentAt > cutoff) continue;
+    // Nur selbst verschickte: die Person muss im Tool als eingeladen stehen (nicht aus CompLeadly oder von Hand)
+    if (ctx.campaign.settings.advanced?.withdrawOnlyOwn && (!lead?.invitedAt || lead.source === "compleadly_import")) continue;
     await checkpoint(ctx);
     await guarded(ctx, () => ctx.deps.provider.cancelInvitation(inv.invitationId));
     if (lead) await db.update(leads).set({ status: "zurueckgezogen", withdrawnAt: ctx.deps.now() }).where(eq(leads.id, lead.id));
@@ -516,6 +532,34 @@ async function stepWithdraw(ctx: Ctx) {
     });
     done++;
     ctx.summary.zurueckgezogen++;
+  }
+}
+
+/** Schlüsselwort-Filter der Kampagnennachrichten: Person dauerhaft für Nachrichten auslassen */
+async function skipMessage(ctx: Ctx, lead: Lead) {
+  const why = messageSkip(ctx.campaign.settings.advanced, lead);
+  if (!why) return false;
+  await db.update(leads).set({ skipReason: why }).where(eq(leads.id, lead.id));
+  await log({ accountId: ctx.account.id, campaignId: ctx.campaign.id, leadId: lead.id, action: "Nachricht ausgelassen", detail: `${lead.firstName} ${lead.lastName}: ${why}` });
+  ctx.summary.uebersprungen++;
+  return true;
+}
+
+/** Zielgruppe zu Ende: melden, auf Wunsch Kampagne abschalten und Mail schicken */
+async function audienceExhausted(ctx: Ctx) {
+  const c = ctx.campaign;
+  if (c.settings.advanced?.onExhausted !== "abschalten" || ctx.deps.approval) {
+    return note(ctx, "exhausted", `Zielgruppe ${c.name} ist ausgeschöpft. Bitte neue Suchlinks eintragen oder Leads importieren.`);
+  }
+  if (ctx.notes.has("exhausted")) return;
+  ctx.notes.add("exhausted");
+  // Nur abschalten, nicht den laufenden Lauf abbrechen: Einladungen und Nachrichten an bereits Besuchte gehen heute noch
+  await db.update(campaigns).set({ active: false }).where(eq(campaigns.id, c.id));
+  await log({ accountId: ctx.account.id, campaignId: c.id, level: "warnung", action: "Kampagne abgeschaltet", detail: `Zielgruppe ${c.name} ist ausgeschöpft` });
+  const [user] = await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, ctx.account.userId));
+  if (user) {
+    await sendMail(user.email, `Kampagne abgeschaltet: ${c.name}`,
+      `Die Zielgruppe der Kampagne „${c.name}“ ist ausgeschöpft. Die Kampagne wurde abgeschaltet, wie in den Einstellungen gewünscht.\n\nNeue Suchlinks unter Zielgruppen eintragen und die Kampagne wieder einschalten.`);
   }
 }
 
@@ -584,6 +628,7 @@ async function stepMessage1(ctx: Ctx) {
     const fresh = await stillEligible(ctx, c.id, "vernetzt");
     const lead = fresh ? await ensureProviderId(ctx, fresh) : null;
     if (!lead?.providerId) continue;
+    if (await skipMessage(ctx, lead)) continue;
     // Nur wenn noch kein Nachrichtenverlauf besteht
     if (await guarded(ctx, () => ctx.deps.provider.hasConversation(lead.providerId!))) {
       await db.update(leads).set({ skipReason: "Verlauf vorhanden" }).where(eq(leads.id, lead.id));
@@ -617,6 +662,7 @@ async function stepMessage2(ctx: Ctx) {
     const fresh = await stillEligible(ctx, c.id, "nachricht1");
     const lead = fresh ? await ensureProviderId(ctx, fresh) : null;
     if (!lead?.providerId || !lead.message1At) continue;
+    if (await skipMessage(ctx, lead)) continue;
     // Sicherheitsabfrage direkt bei LinkedIn, falls ein Webhook verloren ging
     if (await guarded(ctx, () => ctx.deps.provider.repliedSince(lead.providerId!, lead.chatId, lead.message1At!))) {
       await handleIncomingMessage(ctx.account, {

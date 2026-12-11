@@ -64,7 +64,7 @@ export class ApprovedOnlyProvider implements LinkedInProvider {
     if (!this.approval.companies.includes(id)) throw new NotApproved("Firma folgen: nicht im freigegebenen Probelauf, Lauf gestoppt");
     return this.inner.followCompany(id);
   }
-  async invite(id: string) { this.check(id, "Einladung"); return this.inner.invite(id); }
+  async invite(id: string, note?: string) { this.check(id, "Einladung"); return this.inner.invite(id, note); }
   // Zurückziehen ist im freigegebenen Lauf aus (es war nicht Teil der gezeigten Liste)
   async sentInvitations(): Promise<SentInvitation[]> { return []; }
   async cancelInvitation(): Promise<void> { throw new NotApproved("Zurückziehen ist im freigegebenen Lauf nicht erlaubt"); }

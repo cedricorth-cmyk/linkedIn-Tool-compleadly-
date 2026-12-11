@@ -93,6 +93,31 @@ export type CampaignSettings = {
   followCompany?: { max: number };
   /** InMails an offene Profile der Zielgruppe statt Einladung (0 = aus) */
   inmail?: { max: number };
+  /** Erweiterte Einstellungen wie in CompLeadly (alle optional, fehlend = aus) */
+  advanced?: CampaignAdvanced;
+};
+
+export type CampaignAdvanced = {
+  /** Besuchen und Folgen: auch folgen (Standard ja) */
+  follow?: boolean;
+  /** Überspringen beim Besuch */
+  skipNonPremium?: boolean;
+  minConnections?: number;
+  minFollowers?: number;
+  /** Profil-Überschrift muss eines dieser Wörter enthalten (leer = egal) */
+  requireWords?: string[];
+  /** Profil-Überschrift darf keines dieser Wörter enthalten */
+  excludeWords?: string[];
+  /** Vernetzen: offene Profile auslassen (die bekommen eine InMail) */
+  inviteSkipOpenProfiles?: boolean;
+  /** Vernetzen: Notiz zur Einladung (leer = ohne Notiz) */
+  inviteNote?: string;
+  /** Zurückziehen: nur Einladungen, die das Tool selbst verschickt hat */
+  withdrawOnlyOwn?: boolean;
+  /** Kampagnennachrichten: nicht senden, wenn die Überschrift eines dieser Wörter enthält */
+  messageExcludeWords?: string[];
+  /** Zielgruppe zu Ende: nur melden oder Kampagne abschalten (und Mail) */
+  onExhausted?: "melden" | "abschalten";
 };
 
 /** Zielgruppe: benannte Suchlinks, in mehreren Kampagnen nutzbar */

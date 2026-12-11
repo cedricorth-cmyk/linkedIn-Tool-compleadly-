@@ -37,16 +37,45 @@ function Num({ name, label, value }: { name: string; label: string; value: numbe
   );
 }
 
+function Check({ name, label, checked, hint }: { name: string; label: string; checked: boolean; hint?: string }) {
+  return (
+    <label className="flex items-start gap-2 text-sm">
+      <input type="checkbox" name={name} defaultChecked={checked} className="mt-0.5" />
+      <span>{label}{hint && <span className="block text-xs text-slate-500">{hint}</span>}</span>
+    </label>
+  );
+}
+
+function Words({ name, label, value, hint }: { name: string; label: string; value?: string[]; hint?: string }) {
+  return (
+    <div>
+      <label className="label" htmlFor={name}>{label}</label>
+      <input className="input" id={name} name={name} defaultValue={(value ?? []).join(", ")} placeholder="Wörter mit Komma trennen" />
+      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
+    </div>
+  );
+}
+
+/** Aufklappbarer Bereich „Erweiterte Einstellungen“ wie in CompLeadly */
+function Advanced({ children }: { children: React.ReactNode }) {
+  return (
+    <details className="group rounded-md border border-slate-200 bg-white p-4">
+      <summary className="cursor-pointer select-none font-semibold">Erweiterte Einstellungen</summary>
+      <div className="mt-4 space-y-4">{children}</div>
+    </details>
+  );
+}
+
 /** Felder je Funktion: nur diese werden beim Speichern geschickt, der Rest bleibt unverändert */
 const FIELDS: Record<string, string[]> = {
   allgemein: ["name", "weekdays", "windowStart", "windowEnd", "skipWithoutPhoto"],
   profilbesucher: ["visitorInvitesMax"],
-  besuchen: ["audienceId", "visitFollowMin", "visitFollowMax"],
+  besuchen: ["audienceId", "visitFollowMin", "visitFollowMax", "advFollow", "advSkipNonPremium", "advMinConnections", "advMinFollowers", "advRequireWords", "advExcludeWords", "advOnExhausted"],
   inmail: ["inmailMax", "inmailSubject", "inmailText"],
-  einladen: ["invitesMin", "invitesMax"],
-  zurueckziehen: ["withdrawMax", "withdrawOlderThanDays"],
-  nachricht1: ["message1Max", "message1MaxAge", "message1"],
-  nachricht2: ["message2Max", "message2MinDays", "message2"],
+  einladen: ["invitesMin", "invitesMax", "advInviteSkipOpen", "advInviteNote"],
+  zurueckziehen: ["withdrawMax", "withdrawOlderThanDays", "advWithdrawOnlyOwn"],
+  nachricht1: ["message1Max", "message1MaxAge", "message1", "advMessageExcludeWords"],
+  nachricht2: ["message2Max", "message2MinDays", "message2", "advMessageExcludeWords"],
   liken: ["likePostsMax"],
   firmen: ["followCompanyMax"],
 };
@@ -61,6 +90,7 @@ export function FunctionForm({ campaign, senderName, fn, audiences = [] }: {
   const [text, setText] = useState(fn === "nachricht1" ? campaign.message1 : fn === "nachricht2" ? campaign.message2 : campaign.inmailText);
   const [sample, setSample] = useState(0);
   const s = campaign.settings;
+  const a = s.advanced ?? {};
   const lead = SAMPLES[sample];
   const sender = senderName || "(Absendername in den Einstellungen)";
   const textName = fn === "nachricht1" ? "message1" : fn === "nachricht2" ? "message2" : "inmailText";
@@ -163,8 +193,32 @@ export function FunctionForm({ campaign, senderName, fn, audiences = [] }: {
               <Num name="visitFollowMin" label="Profile je Lauf, von" value={s.visitFollow.min} />
               <Num name="visitFollowMax" label="bis" value={s.visitFollow.max} />
             </div>
-            <Hint>Jedes besuchte Profil wird auch gefolgt. Bereits Eingeladene, Vernetzte und Personen auf der Sperrliste werden übersprungen.</Hint>
+            <Hint>Bereits Eingeladene, Vernetzte und Personen auf der Sperrliste werden übersprungen.</Hint>
+            <Check name="advFollow" label="Besuchten Profilen auch folgen" checked={a.follow !== false} />
           </section>
+          <Advanced>
+            <h3 className="text-sm font-semibold">Überspringen</h3>
+            <div className="grid gap-3 md:grid-cols-2">
+              <Check name="advSkipNonPremium" label="Profile ohne LinkedIn Premium" checked={!!a.skipNonPremium} />
+              <p className="text-sm text-slate-500">Ohne Foto: unter <Link href={`/kampagnen/${campaign.id}/allgemein`}>Allgemeine Einstellungen</Link> (gilt für alle Funktionen).</p>
+            </div>
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+              <Num name="advMinConnections" label="Mindestens Kontakte" value={a.minConnections ?? 0} />
+              <Num name="advMinFollowers" label="Mindestens Follower" value={a.minFollowers ?? 0} />
+            </div>
+            <Hint>0 = egal. Profile darunter werden nach dem Besuch nicht weiter angesprochen. Liefert LinkedIn keine Zahl, wird nicht aussortiert.</Hint>
+            <h3 className="text-sm font-semibold">Profil-Überschrift</h3>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Words name="advRequireWords" label="Muss eines dieser Wörter enthalten" value={a.requireWords} hint="Leer = egal. Groß- und Kleinschreibung spielt keine Rolle." />
+              <Words name="advExcludeWords" label="Darf keines dieser Wörter enthalten" value={a.excludeWords} hint="z. B. Student, Praktikant, Recruiter" />
+            </div>
+            <Hint>Passt die Überschrift schon in der Suche nicht, wird das Profil gar nicht erst besucht.</Hint>
+            <h3 className="text-sm font-semibold">Wenn die Zielgruppe durch ist</h3>
+            <div className="space-y-2 text-sm">
+              <label className="flex items-center gap-2"><input type="radio" name="advOnExhausted" value="melden" defaultChecked={(a.onExhausted ?? "melden") === "melden"} /> Nur im Protokoll melden</label>
+              <label className="flex items-center gap-2"><input type="radio" name="advOnExhausted" value="abschalten" defaultChecked={a.onExhausted === "abschalten"} /> Kampagne abschalten und Mail schicken</label>
+            </div>
+          </Advanced>
         </>
       )}
 
@@ -189,16 +243,26 @@ export function FunctionForm({ campaign, senderName, fn, audiences = [] }: {
             <Num name="invitesMin" label="Einladungen je Lauf, von" value={s.invites.min} />
             <Num name="invitesMax" label="bis" value={s.invites.max} />
           </div>
+          <Advanced>
+            <Check name="advInviteSkipOpen" label="Offene Profile nicht einladen" checked={!!a.inviteSkipOpenProfiles}
+              hint="Sinnvoll, wenn „InMail an offene Profile“ an ist: die bekommen dann eine InMail statt einer Einladung." />
+            <div>
+              <label className="label" htmlFor="advInviteNote">Notiz zur Einladung (optional)</label>
+              <textarea className="input min-h-24" id="advInviteNote" name="advInviteNote" maxLength={300} defaultValue={a.inviteNote ?? ""} placeholder="Leer = Einladung ohne Notiz (empfohlen)" />
+              <p className="mt-1 text-xs text-slate-500">Höchstens 300 Zeichen, Platzhalter wie {"{{anrede}}"} gehen. Ohne LinkedIn Premium sind nur wenige Notizen im Monat möglich.</p>
+            </div>
+          </Advanced>
         </section>
       )}
 
       {fn === "zurueckziehen" && (
         <section className="card space-y-4">
-          <Hint>Achtung: Zieht alle alten offenen Einladungen des Kontos zurück, auch solche, die nicht über das Tool verschickt wurden.</Hint>
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
             <Num name="withdrawMax" label="Je Lauf, max." value={s.withdraw.max} />
             <Num name="withdrawOlderThanDays" label="Einladung älter als (Tage)" value={s.withdraw.olderThanDays} />
           </div>
+          <Check name="advWithdrawOnlyOwn" label="Nur Einladungen zurückziehen, die das Tool verschickt hat" checked={!!a.withdrawOnlyOwn}
+            hint="Ohne Haken werden alle alten offenen Einladungen des Kontos zurückgezogen, auch von Hand oder über CompLeadly verschickte." />
         </section>
       )}
 
@@ -210,6 +274,10 @@ export function FunctionForm({ campaign, senderName, fn, audiences = [] }: {
             <Num name="message1MaxAge" label="Vernetzung höchstens (Tage) alt" value={s.message1.maxConnectionAgeDays} />
           </div>
           {textEditor}
+          <Advanced>
+            <Words name="advMessageExcludeWords" label="Nicht senden, wenn Überschrift oder Firma eines dieser Wörter enthält" value={a.messageExcludeWords}
+              hint="Gilt für Nachricht 1 und 2. Betroffene Personen bekommen keine Kampagnennachricht." />
+          </Advanced>
         </section>
       )}
 
@@ -221,6 +289,10 @@ export function FunctionForm({ campaign, senderName, fn, audiences = [] }: {
             <Num name="message2MinDays" label="Frühestens (Tage) nach Nachricht 1" value={s.message2.minDaysAfterMessage1} />
           </div>
           {textEditor}
+          <Advanced>
+            <Words name="advMessageExcludeWords" label="Nicht senden, wenn Überschrift oder Firma eines dieser Wörter enthält" value={a.messageExcludeWords}
+              hint="Gilt für Nachricht 1 und 2. Betroffene Personen bekommen keine Kampagnennachricht." />
+          </Advanced>
         </section>
       )}
 

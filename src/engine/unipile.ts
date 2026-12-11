@@ -67,6 +67,7 @@ export function toProviderError(status: number, data: Json): ProviderError {
 }
 
 const str = (v: unknown) => (typeof v === "string" && v.length ? v : null);
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const obj = (v: unknown): Json => (v && typeof v === "object" ? (v as Json) : {});
 const list = (data: Json): Json[] => (Array.isArray(data.data) ? data.data : Array.isArray(data.entities) ? data.entities : Array.isArray(data.items) ? data.items : []) as Json[];
 
@@ -93,6 +94,9 @@ export function toProfile(u: Json): Profile {
     openProfile: u.is_open_profile === true || sp.is_open_profile === true,
     companyProviderId: str(obj(obj(experience?.[0]).company).id),
     invitationPending: sp.relation_request_status === "PENDING" || obj(sp.relation_request).type === "sent",
+    premium: typeof u.is_premium === "boolean" ? u.is_premium : null,
+    connections: num(u.connections_count) ?? num(sp.connections_count),
+    followers: num(u.follower_count) ?? num(u.followers_count) ?? num(sp.follower_count),
   };
 }
 
@@ -163,8 +167,11 @@ export class UnipileProvider implements LinkedInProvider {
     await call("POST", this.p(`/users/me/follow/${encodeURIComponent(id)}`));
   }
 
-  async invite(providerId: string) {
-    const data = await call("POST", this.p("/users/me/relation-requests"), { json: { user_id: providerId } });
+  async invite(providerId: string, note?: string) {
+    // PRÜFEN im Test: Feldname der Notiz in v2 (v1: "message", höchstens 300 Zeichen)
+    const json: Json = { user_id: providerId };
+    if (note?.trim()) json.message = note.trim().slice(0, 300);
+    const data = await call("POST", this.p("/users/me/relation-requests"), { json });
     return { invitationId: String(data.id ?? "") };
   }
 
