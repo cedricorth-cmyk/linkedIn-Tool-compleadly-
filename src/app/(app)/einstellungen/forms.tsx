@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
-import type { LinkedinAccount } from "@/db/schema";
+import { useActionState, useState } from "react";
+import type { AccountLimits, LimitProfile, LinkedinAccount } from "@/db/schema";
+import { LIMIT_PRESETS } from "@/lib/defaults";
 import { changePassword, importCompleadly, saveAccount, setLive, type FormState } from "../actions";
 
 function Status({ state }: { state: FormState }) {
@@ -10,18 +11,46 @@ function Status({ state }: { state: FormState }) {
   return null;
 }
 
-export function AccountForm({ account }: { account: LinkedinAccount }) {
+type LimitKey = "invitesPerDay" | "invitesMax" | "invitesPerWeek" | "visitsPerDay" | "visitsMax" | "messagesPerDay" | "messagesMax"
+  | "rampPerWeek" | "withdrawPerDay" | "delayMinSec" | "delayMaxSec";
+
+const LIMIT_FIELDS: { key: LimitKey; label: string }[] = [
+  { key: "invitesPerDay", label: "Einladungen am Tag (Start)" },
+  { key: "invitesMax", label: "Einladungen am Tag (höchstens)" },
+  { key: "invitesPerWeek", label: "Einladungen je 7 Tage (höchstens)" },
+  { key: "visitsPerDay", label: "Profilbesuche am Tag (Start)" },
+  { key: "visitsMax", label: "Profilbesuche am Tag (höchstens)" },
+  { key: "messagesPerDay", label: "Nachrichten am Tag (Start)" },
+  { key: "messagesMax", label: "Nachrichten am Tag (höchstens)" },
+  { key: "rampPerWeek", label: "Steigerung je Woche (+)" },
+  { key: "withdrawPerDay", label: "Zurückziehen am Tag (höchstens)" },
+  { key: "delayMinSec", label: "Pause zwischen Aktionen von (Sek.)" },
+  { key: "delayMaxSec", label: "bis (Sek.)" },
+];
+
+function valuesOf(l: AccountLimits): Record<LimitKey, number> {
+  return {
+    invitesPerDay: l.invitesPerDay, invitesMax: l.invitesMax ?? l.invitesPerDay, invitesPerWeek: l.invitesPerWeek ?? 100,
+    visitsPerDay: l.visitsPerDay, visitsMax: l.visitsMax ?? l.visitsPerDay,
+    messagesPerDay: l.messagesPerDay, messagesMax: l.messagesMax ?? l.messagesPerDay,
+    rampPerWeek: l.rampPerWeek, withdrawPerDay: l.withdrawPerDay ?? 25,
+    delayMinSec: l.delayMinSec ?? 45, delayMaxSec: l.delayMaxSec ?? 150,
+  };
+}
+
+const n = (v: number, one: string, many: string) => `${v} ${v === 1 ? one : many}`;
+
+export type TodayInfo = { week: number; invites: number; visits: number; messages: number; invitesLast7Days: number };
+
+export function AccountForm({ account, today }: { account: LinkedinAccount; today: TodayInfo }) {
   const [state, action, pending] = useActionState(saveAccount.bind(null, account.id), undefined);
-  const l = account.limits;
-  const fields: [string, string, number][] = [
-    ["invitesPerDay", "Einladungen pro Tag", l.invitesPerDay],
-    ["invitesPerWeek", "Einladungen pro 7 Tage (höchstens)", l.invitesPerWeek ?? 100],
-    ["visitsPerDay", "Profilbesuche pro Tag", l.visitsPerDay],
-    ["messagesPerDay", "Nachrichten pro Tag", l.messagesPerDay],
-    ["rampPerWeek", "Steigerung pro Woche (+)", l.rampPerWeek],
-    ["delayMinSec", "Pause zwischen Aktionen von (Sek.)", l.delayMinSec ?? 45],
-    ["delayMaxSec", "bis (Sek.)", l.delayMaxSec ?? 150],
-  ];
+  const [profile, setProfile] = useState<LimitProfile>(account.limits.profile ?? "eigen");
+  const [vals, setVals] = useState(valuesOf(account.limits));
+  const choose = (key: Exclude<LimitProfile, "eigen">) => {
+    setProfile(key);
+    setVals(valuesOf(LIMIT_PRESETS[key].limits));
+  };
+  const hint = profile === "eigen" ? "Eigene Werte. Eine Voreinstellung lädt empfohlene Werte, danach ist alles änderbar." : LIMIT_PRESETS[profile].hint;
   return (
     <form action={action} className="card space-y-4">
       <div className="grid gap-3 md:grid-cols-2">
@@ -34,18 +63,35 @@ export function AccountForm({ account }: { account: LinkedinAccount }) {
           <input className="input" id="senderName" name="senderName" defaultValue={account.senderName} placeholder="Vorname Nachname" />
         </div>
       </div>
-      <div>
-        <p className="label">Tageslimits für dieses Konto (gelten über alle Kampagnen)</p>
+      <div className="space-y-2">
+        <p className="label">LinkedIn-Limits für dieses Konto (gelten über alle Kampagnen)</p>
+        <p className="text-sm text-slate-600">
+          Heute gilt (Woche {today.week} der Steigerung): <strong>{n(today.invites, "Einladung", "Einladungen")}, {n(today.visits, "Besuch", "Besuche")}, {n(today.messages, "Nachricht", "Nachrichten")}</strong>.
+          {" "}Einladungen in den letzten 7 Tagen: <strong>{today.invitesLast7Days} von {account.limits.invitesPerWeek ?? 100}</strong>.
+        </p>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Voreinstellung">
+          {(Object.keys(LIMIT_PRESETS) as Exclude<LimitProfile, "eigen">[]).map((k) => (
+            <button key={k} type="button" onClick={() => choose(k)} aria-pressed={profile === k}
+              className={profile === k ? "btn-primary" : "btn-secondary"}>
+              {LIMIT_PRESETS[k].label}
+            </button>
+          ))}
+          <button type="button" onClick={() => setProfile("eigen")} aria-pressed={profile === "eigen"} className={profile === "eigen" ? "btn-primary" : "btn-secondary"}>Eigene Werte</button>
+        </div>
+        <p className="text-xs text-slate-500">{hint}</p>
+        <input type="hidden" name="profile" value={profile} />
         <div className="grid gap-3 md:grid-cols-3">
-          {fields.map(([k, label, v]) => (
-            <div key={k}>
-              <label className="label" htmlFor={k}>{label}</label>
-              <input className="input" id={k} name={k} type="number" min={0} defaultValue={v} />
+          {LIMIT_FIELDS.map(({ key, label }) => (
+            <div key={key}>
+              <label className="label" htmlFor={key}>{label}</label>
+              <input className="input" id={key} name={key} type="number" min={0} value={vals[key]}
+                onChange={(e) => { setVals({ ...vals, [key]: Number(e.target.value) }); setProfile("eigen"); }} />
             </div>
           ))}
         </div>
         <p className="mt-2 text-xs text-slate-500">
-          Start bewusst niedrig. Die Limits steigen jede Woche automatisch um den Steigerungswert, höchstens bis zu den Werten der Kampagne.
+          Die Tageslimits steigen jede Woche um den Steigerungswert, bis zum Höchstwert. Zusätzlich gelten die Werte jeder Kampagne.
+          Ein Wechsel der Voreinstellung startet die Steigerung neu bei Woche 1, ebenso jede automatische Pause nach einer Warnung von LinkedIn.
         </p>
       </div>
       <div className="flex items-center gap-3">

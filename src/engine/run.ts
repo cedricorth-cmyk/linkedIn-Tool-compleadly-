@@ -17,7 +17,7 @@ import type { Campaign, Lead, LinkedinAccount } from "@/db/schema";
 import { renderMessage } from "@/lib/salutation";
 import { autoPause, handleIncomingMessage, syncRelations } from "./events";
 import { guessGender } from "./gender";
-import { capByWeek, delaySeconds, pickCount, remainingBudget, type DailyBudget } from "./limits";
+import { DEFAULT_WITHDRAW_PER_DAY, capByWeek, delaySeconds, pickCount, remainingBudget, type DailyBudget } from "./limits";
 import { countKindSince, log, usedSince } from "./log";
 import { profileUrlFor } from "./profile";
 import { ProviderError, type LinkedInProvider, type Profile } from "./provider";
@@ -435,12 +435,14 @@ async function stepInMail(ctx: Ctx) {
 /* ---------- 4. Zurückziehen ---------- */
 async function stepWithdraw(ctx: Ctx) {
   const s = ctx.campaign.settings.withdraw;
-  if (s.max <= 0) return;
+  const perDay = ctx.account.limits.withdrawPerDay ?? DEFAULT_WITHDRAW_PER_DAY;
+  const left = Math.min(s.max, perDay - await countKindSince(ctx.account.id, "rueckzug", startOfBerlinDay(ctx.deps.now())));
+  if (left <= 0) return;
   const cutoff = new Date(ctx.deps.now().getTime() - s.olderThanDays * 86400_000);
   const invitations = await guarded(ctx, () => ctx.deps.provider.sentInvitations());
   let done = 0;
   for (const inv of invitations) {
-    if (done >= s.max) break;
+    if (done >= left) break;
     const lead = await findLeadByProfile(ctx.account.id, { providerId: inv.providerId, publicId: inv.publicId });
     const sentAt = inv.sentAt ?? lead?.invitedAt;
     if (!sentAt || sentAt > cutoff) continue;

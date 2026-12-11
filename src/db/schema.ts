@@ -17,7 +17,11 @@ export const users = pgTable("users", {
 
 export const accountStatus = pgEnum("account_status", ["test", "verbunden", "getrennt", "eingeschraenkt"]);
 
+export type LimitProfile = "test" | "neu" | "eingespielt" | "eigen";
+
 export type AccountLimits = {
+  /** Voreinstellung, aus der die Werte stammen (Anzeige; "eigen" = von Hand geändert) */
+  profile?: LimitProfile;
   /** Tageslimit Einladungen (alle Kampagnen zusammen) */
   invitesPerDay: number;
   /** Tageslimit Profilbesuche */
@@ -28,6 +32,12 @@ export type AccountLimits = {
   invitesPerWeek?: number;
   /** Um wie viel die Limits pro Woche steigen dürfen */
   rampPerWeek: number;
+  /** Obergrenzen, bis zu denen die Steigerung läuft (ohne Angabe: nur durch die Kampagne begrenzt) */
+  invitesMax?: number;
+  visitsMax?: number;
+  messagesMax?: number;
+  /** Einladungen zurückziehen: höchstens so viele am Tag (alle Kampagnen zusammen) */
+  withdrawPerDay?: number;
   /** Zufällige Pause zwischen zwei Aktionen, in Sekunden */
   delayMinSec?: number;
   delayMaxSec?: number;

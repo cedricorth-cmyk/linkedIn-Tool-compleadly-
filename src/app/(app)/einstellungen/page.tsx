@@ -6,6 +6,8 @@ import { isLive } from "@/engine/providers";
 import { unipileConfigured } from "@/engine/unipile";
 import { simulateWarning } from "../actions";
 import { AccountForm, ImportForm, LiveForm, PasswordForm } from "./forms";
+import { todaysLimits } from "@/engine/limits";
+import { usedSince } from "@/engine/log";
 
 const STATUS: Record<string, string> = {
   test: "Nicht verbunden (Simulation)",
@@ -24,6 +26,11 @@ export default async function SettingsPage({ searchParams }: PageProps<"/einstel
   const unipile = unipileConfigured();
   const campaignList = await db.select({ id: campaigns.id, name: campaigns.name }).from(campaigns).where(eq(campaigns.accountId, account.id));
   const serverLive = process.env.LINKEDIN_MODE === "live";
+  const now = new Date();
+  const today = {
+    ...todaysLimits(account.limits, account.rampStartedAt, now),
+    invitesLast7Days: (await usedSince(account.id, new Date(now.getTime() - 7 * 86400_000))).invites,
+  };
 
   return (
     <div className="max-w-3xl space-y-4">
@@ -62,7 +69,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/einstel
         {account.unipileAccountId ? <LiveForm account={account} /> : <p className="text-sm text-slate-500">Freigabe ist möglich, sobald LinkedIn verbunden ist.</p>}
       </section>
 
-      <AccountForm account={account} />
+      <AccountForm account={account} today={today} />
 
       <section className="card space-y-2">
         <h2 className="font-semibold">CompLeadly-Daten übernehmen</h2>

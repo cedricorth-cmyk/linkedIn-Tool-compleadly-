@@ -95,3 +95,43 @@ describe("Einladungslimit von LinkedIn", () => {
     expect(fresh.paused).toBe(false);
   });
 });
+
+describe("Voreinstellungen für Limits", () => {
+  it("startet neue Konten im Testprofil mit 1 Einladung, 3 Besuchen, 1 Nachricht", async () => {
+    const { DEFAULT_ACCOUNT_LIMITS } = await import("@/lib/defaults");
+    expect(DEFAULT_ACCOUNT_LIMITS).toMatchObject({ profile: "test", invitesPerDay: 1, visitsPerDay: 3, messagesPerDay: 1, rampPerWeek: 0, invitesPerWeek: 100 });
+  });
+
+  it("steigert ein neues Konto jede Woche um 2 bis zur Obergrenze", async () => {
+    const { LIMIT_PRESETS } = await import("@/lib/defaults");
+    const { todaysLimits } = await import("@/engine/limits");
+    const start = new Date("2026-12-01T00:00:00Z");
+    const at = (w: number) => todaysLimits(LIMIT_PRESETS.neu.limits, start, new Date(start.getTime() + (w * 7 + 1) * 86400_000));
+    expect(at(0)).toMatchObject({ week: 1, invites: 6, visits: 10, messages: 10 });
+    expect(at(3)).toMatchObject({ week: 4, invites: 12, visits: 16, messages: 16 });
+    expect(at(20)).toMatchObject({ invites: 18, visits: 40, messages: 30 });
+  });
+
+  it("hält Testprofil und eigene Werte ohne Obergrenze stabil", async () => {
+    const { LIMIT_PRESETS } = await import("@/lib/defaults");
+    const { todaysLimits } = await import("@/engine/limits");
+    const start = new Date("2026-01-01T00:00:00Z");
+    expect(todaysLimits(LIMIT_PRESETS.test.limits, start, new Date("2026-12-01"))).toMatchObject({ invites: 1, visits: 3, messages: 1 });
+    expect(todaysLimits({ invitesPerDay: 5, visitsPerDay: 5, messagesPerDay: 5, rampPerWeek: 1 }, start, new Date(start.getTime() + 14 * 86400_000 + 1000)))
+      .toMatchObject({ invites: 7 });
+  });
+
+  it("zieht am Tag höchstens so viele Einladungen zurück wie eingestellt", async () => {
+    const { executeRun, planManualRun } = await import("@/engine/run");
+    const { SimulatedProvider } = await import("@/engine/simulator");
+    const { addLead } = await import("./helpers");
+    const now = new Date("2026-12-10T10:00:00Z");
+    const { account, campaign } = await setup({ limits: { withdrawPerDay: 2 } });
+    for (let i = 0; i < 6; i++) {
+      await addLead(account.id, campaign.id, 200 + i, { status: "eingeladen", invitationId: `INVW${i}`, invitedAt: new Date(now.getTime() - 8 * 86400_000) });
+    }
+    const r = await planManualRun(account.id, campaign.id, now);
+    const res = await executeRun(r.id, { provider: new SimulatedProvider(account.id, () => now), now: () => now, sleep: async () => {}, rng: seededRng(5), delayFactor: 0 });
+    expect(res?.summary.zurueckgezogen).toBe(2);
+  });
+});

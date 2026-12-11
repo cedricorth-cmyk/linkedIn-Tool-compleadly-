@@ -43,6 +43,7 @@ Ergebnis im Detail: `PRUEFUNG.md`. Behoben:
 - Wochenlimit für Einladungen je Konto (Standard 100 in rollierenden 7 Tagen), einstellbar
 - LinkedIn-Meldung „cannot_resend_yet“ stoppt die Einladungen für den Rest des Laufs (wurde vorher als „schon eingeladen“ übergangen)
 - Zeitplaner bearbeitet Konten parallel, Kapazität gemessen (`KAPAZITAET.md`)
+- **Limit-Voreinstellungen je Konto**: „Test“ (1 Einladung, 3 Besuche, 1 Nachricht, Standard für neue Konten), „Neues Konto“ (6/10/10, +2 je Woche bis 18/40/30), „Eingespielt“ (15/30/20 bis 20/40/40). Dazu Wochenlimit 100, Rückzug höchstens 25 am Tag. Alle Werte bleiben einzeln änderbar („Eigene Werte“), die Einstellungen zeigen die heutigen Limits und die Woche der Steigerung.
 
 ## Beim Unipile-Test zu prüfen
 
