@@ -80,7 +80,7 @@ class DryRunProvider implements LinkedInProvider {
 const STEP: Record<string, string> = {
   "Einladung gesendet": "Einladen", "Profil besucht": "Besuchen", Gefolgt: "Folgen", "Einladung zurückgezogen": "Zurückziehen",
   "Nachricht 1 gesendet": "Nachricht 1", "Nachricht 2 gesendet": "Nachricht 2", "Beitrag geliked": "Liken",
-  "Unternehmensseite gefolgt": "Firma folgen", "InMail gesendet": "InMail", Hinweis: "Hinweis",
+  "Unternehmensseite gefolgt": "Firma folgen", "InMail gesendet": "InMail", Hinweis: "Hinweis", Suche: "Suche",
 };
 
 export async function dryRun(account: LinkedinAccount, campaignId: number, now = new Date()) {

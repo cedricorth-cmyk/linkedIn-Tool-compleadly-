@@ -398,12 +398,19 @@ async function fillFromSearch(ctx: Ctx, needed: number) {
     }
     await checkpoint(ctx);
     const res = await guarded(ctx, () => ctx.deps.provider.search(url, c.searchCursor));
+    let hidden = 0, blocked = 0, fresh = 0, known = 0;
     for (const p of res.profiles) {
       // Außerhalb des Netzwerks zeigt LinkedIn nur „LinkedIn Member“: nicht ansprechbar, überspringen
-      if (hiddenName(p)) continue;
-      if (await isBlocked(ctx.account.id, p)) continue;
-      await upsertLead(ctx, p, "zielgruppe");
+      if (hiddenName(p)) { hidden++; continue; }
+      if (await isBlocked(ctx.account.id, p)) { blocked++; continue; }
+      const { created } = await upsertLead(ctx, p, "zielgruppe");
+      if (created) fresh++; else known++;
     }
+    // Nachvollziehbar machen, warum ein Lauf nichts findet (z. B. alles schon über CompLeadly kontaktiert)
+    await log({
+      accountId: ctx.account.id, campaignId: c.id, action: "Suche",
+      detail: `Suchlink ${c.searchIndex + 1} von ${urls.length}${c.searchCursor ? `, Seite ab ${c.searchCursor}` : ""}: ${res.profiles.length} Treffer, ${fresh} neu, ${known} schon bekannt, ${blocked} auf der Sperrliste, ${hidden} ohne Namen`,
+    });
     const done = !res.cursor || res.profiles.length === 0;
     if (done) {
       c.searchIndex += 1;
