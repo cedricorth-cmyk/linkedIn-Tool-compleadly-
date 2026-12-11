@@ -9,9 +9,9 @@ import { unipileConfigured } from "@/engine/unipile";
 import { revokeClaudeToken, simulateWarning } from "../actions";
 import { listMcpTokens } from "@/mcp/tokens";
 import { fmtDateTime } from "@/lib/format";
-import { AccountForm, ClaudeTokenForm, ImportForm, LiveForm, PasswordForm, PlanForm, WeeklyForm } from "./forms";
+import { AccountForm, ClaudeTokenForm, ImportForm, LiveForm, PasswordForm, PlanForm, TestMailForm, WeeklyForm } from "./forms";
 import { weeklyPrefs } from "@/engine/weekly";
-import { mailConfigured } from "@/engine/notify";
+import { mailConfigured, mailInfo } from "@/engine/notify";
 import { todaysLimits } from "@/engine/limits";
 import { usedSince } from "@/engine/log";
 
@@ -42,6 +42,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/einstel
     db.select().from(mcpCalls).where(eq(mcpCalls.userId, user.id)).orderBy(desc(mcpCalls.id)).limit(10),
   ]);
   const weekly = await weeklyPrefs(user.id);
+  const mail = mailInfo();
   const mcpUrl = `${(process.env.APP_URL ?? "").replace(/\/$/, "")}/mcp`;
 
   return (
@@ -116,6 +117,24 @@ export default async function SettingsPage({ searchParams }: PageProps<"/einstel
         </section>
       )}
 
+
+      <section id="mail" className="card scroll-mt-20 space-y-3">
+        <h2 className="font-semibold">E-Mail-Versand</h2>
+        {mail.configured ? (
+          <>
+            <p className="text-sm text-slate-600">
+              Eingerichtet: Absender <b>{mail.from}</b> über {mail.host}:{mail.port}{mail.user ? " mit Anmeldung" : ""}.
+              Darüber kommen Pause-Meldungen, der Wochenbericht und „Passwort vergessen“.
+            </p>
+            <TestMailForm />
+          </>
+        ) : (
+          <p className="text-sm text-slate-600">
+            Noch nicht eingerichtet. Bis dahin stehen Pause-Meldungen und Wochenbericht nur im Protokoll, und „Passwort vergessen“ geht nicht.
+            Die Zugangsdaten (z. B. von Brevo) werden auf dem Server eingetragen, nicht hier. Anleitung: MAILVERSAND.md im Repository.
+          </p>
+        )}
+      </section>
 
       <section id="wochenbericht" className="card scroll-mt-20 space-y-3">
         <h2 className="font-semibold">Wochenbericht</h2>
