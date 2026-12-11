@@ -5,7 +5,7 @@ import { currentUser } from "@/lib/auth";
 import { ownAccount } from "@/lib/access";
 import { log } from "@/engine/log";
 import { verify } from "@/lib/signing";
-import { getAccount } from "@/engine/unipile";
+import { getAccount, unipileGet } from "@/engine/unipile";
 
 /**
  * Rückkehr von der Unipile-Anmeldeseite (Hosted Auth v2).
@@ -23,9 +23,13 @@ export async function GET(req: Request) {
   const remote = await getAccount(unipileId).catch(() => null);
   if (!remote) redirect("/einstellungen?unipile=fehler");
 
+  // Eigene LinkedIn-ID merken (für die Erkennung eigener Nachrichten)
+  const me = await unipileGet(`/${encodeURIComponent(unipileId)}/users/me`).catch(() => null);
+  const selfProviderId = typeof me?.id === "string" && me.id ? me.id : null;
+
   // Freigabe für echten Versand bleibt aus, bis der Nutzer sie selbst einschaltet
   await db.update(schema.linkedinAccounts)
-    .set({ unipileAccountId: unipileId, status: "verbunden", lastStatusMessage: "" })
+    .set({ unipileAccountId: unipileId, status: "verbunden", lastStatusMessage: "", ...(selfProviderId ? { selfProviderId } : {}) })
     .where(eq(schema.linkedinAccounts.id, account.id));
   await log({ accountId: account.id, action: "LinkedIn verbunden", detail: "Versand ist noch nicht freigegeben." });
   redirect("/einstellungen?unipile=verbunden");

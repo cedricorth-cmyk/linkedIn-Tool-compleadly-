@@ -291,3 +291,8 @@ export function verifyWebhookSignature(header: string, rawBody: string, secret: 
 export async function unipileGet(path: string, query?: Record<string, string | number | boolean | undefined>): Promise<Json> {
   return call("GET", path, { query });
 }
+
+/** Rohe POST-Abfrage, nur für Prüf-Skripte (z. B. Suche ohne Filter) */
+export async function unipilePost(path: string, json: unknown, query?: Record<string, string | number | boolean | undefined>): Promise<Json> {
+  return call("POST", path, { json, query });
+}

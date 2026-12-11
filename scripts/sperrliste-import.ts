@@ -10,9 +10,9 @@
  */
 import "dotenv/config";
 import { readFileSync } from "node:fs";
-import { isNotNull } from "drizzle-orm";
+import { eq, isNotNull } from "drizzle-orm";
 import { db, schema } from "../src/db";
-import { nameKey, profileUrlFor } from "../src/engine/profile";
+import { nameKey, profileUrlFor, publicIdFromUrl } from "../src/engine/profile";
 import { UnipileProvider, unipileConfigured, unipileGet } from "../src/engine/unipile";
 
 const REASON = "Bereits über CompLeadly kontaktiert";
@@ -32,18 +32,16 @@ async function add(accountId: number, e: { profileUrl: string; publicId?: string
   return r.length > 0;
 }
 
-/** Andere Person eines Chats (v2-Antwort, mehrere mögliche Feldnamen) */
-function chatPartners(c: Json, self: string | null): { providerId: string | null; publicId: string | null }[] {
-  const out: { providerId: string | null; publicId: string | null }[] = [];
-  const direct = s(c.attendee_provider_id) ?? s((c.attendee as Json | undefined)?.provider_id) ?? s((c.attendee as Json | undefined)?.id);
-  if (direct) out.push({ providerId: direct, publicId: s((c.attendee as Json | undefined)?.public_identifier) });
-  for (const a of (Array.isArray(c.attendees) ? c.attendees : []) as Json[]) {
-    const id = s(a.provider_id) ?? s(a.attendee_provider_id) ?? s(a.id);
-    if (!id || id === self || a.is_self === true || a.is_self === 1) continue;
-    out.push({ providerId: id, publicId: s(a.public_identifier) });
-  }
-  return out;
+/** Gesprächspartner eines 1:1-Chats (v2: LinkedIn-Chats liegen in Postfächern, Partner im Feld user) */
+function chatPartner(c: Json): { providerId: string | null; publicId: string | null } | null {
+  if (c.is_group === true) return null;
+  const u = (c.user ?? {}) as Json;
+  const providerId = s(u.id);
+  const publicId = publicIdFromUrl(s(u.profile_url));
+  return providerId || publicId ? { providerId, publicId } : null;
 }
+
+const INBOXES = ["CLASSIC_PRIMARY", "CLASSIC_ARCHIVED", "CLASSIC_INMAIL", "CLASSIC_SPAM", "CLASSIC_STARRED", "CLASSIC_JOBS"];
 
 async function fromUnipile(dry: boolean, wanted: number | null) {
   if (!unipileConfigured()) throw new Error("UNIPILE_API_KEY fehlt in der .env");
@@ -52,6 +50,12 @@ async function fromUnipile(dry: boolean, wanted: number | null) {
   if (!account?.unipileAccountId) throw new Error("Kein Konto mit Unipile-Verbindung");
   const acc = account.unipileAccountId;
   const p = new UnipileProvider(acc, account.selfProviderId);
+  if (!account.selfProviderId && !dry) {
+    const me = (await unipileGet(`/${acc}/users/me`)) as Json;
+    const self = s(me.id) ?? s(me.provider_id);
+    if (self) await db.update(schema.linkedinAccounts).set({ selfProviderId: self }).where(eq(schema.linkedinAccounts.id, account.id));
+    console.log(`Eigene LinkedIn-ID: ${self ? "gespeichert" : "nicht gefunden"}`);
+  }
 
   let inv = 0, invNew = 0;
   for (const i of await p.sentInvitations()) {
@@ -62,26 +66,33 @@ async function fromUnipile(dry: boolean, wanted: number | null) {
   }
   console.log(`Offene Einladungen: ${inv} gefunden, ${dry ? "würden gesperrt" : `${invNew} neu gesperrt`}`);
 
-  let chats = 0, people = 0, peopleNew = 0, cursor: string | null = null;
+  let chats = 0, people = 0, peopleNew = 0;
   const seen = new Set<string>();
-  for (let page = 0; page < 50; page++) {
-    const data = (await unipileGet(`/${acc}/chats`, { limit: 100, cursor: cursor ?? undefined })) as Json;
-    const items = (Array.isArray(data.data) ? data.data : Array.isArray(data.items) ? data.items : []) as Json[];
-    for (const c of items) {
-      chats++;
-      for (const who of chatPartners(c, account.selfProviderId)) {
-        const id = who.publicId ?? who.providerId;
-        if (!id || seen.has(id)) continue;
+  for (const inbox of INBOXES) {
+    let cursor: string | null = null;
+    for (let page = 0; page < 100; page++) {
+      let data: Json;
+      try {
+        data = (await unipileGet(`/${acc}/inboxes/${inbox}/chats`, { limit: 100, cursor: cursor ?? undefined })) as Json;
+      } catch (e) {
+        console.log(`Postfach ${inbox}: ${(e as Error).message}`);
+        break;
+      }
+      const items = (Array.isArray(data.data) ? data.data : []) as Json[];
+      for (const c of items) {
+        chats++;
+        const who = chatPartner(c);
+        const id = who && (who.publicId ?? who.providerId);
+        if (!who || !id || seen.has(id)) continue;
         seen.add(id);
         people++;
         if (await add(account.id, { profileUrl: profileUrlFor(id), publicId: who.publicId, providerId: who.providerId }, dry)) peopleNew++;
       }
+      cursor = s(data.next_cursor);
+      if (!cursor || !items.length) break;
     }
-    cursor = s(data.next_cursor) ?? s(data.cursor);
-    if (!cursor || !items.length) break;
   }
   console.log(`Chats: ${chats} gelesen, ${people} Personen, ${dry ? "würden gesperrt" : `${peopleNew} neu gesperrt`}`);
-  if (chats && !people) console.log("Hinweis: Chats ohne erkennbare Person, Feldnamen der Unipile-Antwort prüfen");
 }
 
 async function fromNames(file: string, dry: boolean, wanted: number | null) {

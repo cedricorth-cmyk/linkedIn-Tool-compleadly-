@@ -6,7 +6,7 @@
 import "dotenv/config";
 import { eq, isNotNull } from "drizzle-orm";
 import { db, schema } from "../src/db";
-import { UnipileProvider, getAccount, unipileConfigured, unipileGet } from "../src/engine/unipile";
+import { UnipileProvider, getAccount, unipileConfigured, unipileGet, unipilePost } from "../src/engine/unipile";
 
 async function step(name: string, fn: () => Promise<string>) {
   try {
@@ -47,9 +47,33 @@ async function main() {
     return `${inv.length}, älteste vom ${oldest ? new Date(oldest).toLocaleDateString("de-DE") : "–"}`;
   });
   await step("Neueste Vernetzungen", async () => `${(await p.relations(20)).length} abgerufen`);
-  const [c] = await db.select().from(schema.campaigns).where(eq(schema.campaigns.accountId, account.id)).limit(1);
-  const url = c?.searchUrls?.[0];
-  if (url) await step(`Suche „${c.name}“ (erste Seite)`, async () => `${(await p.search(url, null)).profiles.length} Treffer`);
+  await step("Chats (Postfach CLASSIC_PRIMARY)", async () => {
+    const data = await unipileGet(`/${acc}/inboxes/CLASSIC_PRIMARY/chats`, { limit: 5 });
+    const items = (Array.isArray(data.data) ? data.data : []) as Record<string, unknown>[];
+    const first = items.find((c) => c.is_group !== true);
+    const user = (first?.user ?? {}) as Record<string, unknown>;
+    let extra = "";
+    if (first && typeof user.id === "string") {
+      const has = await p.hasConversation(user.id).then(String, (e) => `Fehler ${(e as Error).message}`);
+      const msgs = await unipileGet(`/${acc}/chats/${encodeURIComponent(String(first.id))}/messages`, { limit: 1 })
+        .then((m) => `${Array.isArray(m.data) ? m.data.length : "?"} gelesen`, (e) => `Fehler ${(e as Error).message}`);
+      extra = `; Verlauf-Prüfung je Person: ${has}; Nachrichten eines Chats: ${msgs}`;
+    }
+    return `${items.length} gelesen${extra}`;
+  });
+  const camps = await db.select().from(schema.campaigns).where(eq(schema.campaigns.accountId, account.id));
+  for (const c of camps) {
+    for (const url of c.searchUrls ?? []) {
+      await step(`Suche „${c.name}“ (erste Seite)`, async () => {
+        const r = await p.search(url, null);
+        const raw = await unipilePost(`/${acc}/linkedin/search`, { url });
+        const items = (Array.isArray(raw.data) ? raw.data : Array.isArray(raw.items) ? raw.items : []) as Record<string, unknown>[];
+        const types = [...new Set(items.map((i) => String(i.object ?? i.type ?? "?")))].join("/");
+        const rawInfo = `roh ${items.length} (${types || "–"}), Schlüssel: ${Object.keys(raw).join(",")}${raw.paging ? `, gesamt ${JSON.stringify((raw.paging as Record<string, unknown>).total_count ?? "")}` : ""}`;
+        return `${r.profiles.length} Treffer, ohne Foto ${r.profiles.filter((x) => !x.hasPhoto).length}, 1. Grad ${r.profiles.filter((x) => x.isRelation).length}, URL-Länge ${url.length}; ${rawInfo}`;
+      });
+    }
+  }
   process.exit(0);
 }
 main().catch((e) => { console.error(e.message); process.exit(1); });
