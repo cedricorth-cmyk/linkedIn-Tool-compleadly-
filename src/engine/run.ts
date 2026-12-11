@@ -82,7 +82,8 @@ export async function executeRun(runId: number, deps: RunDeps): Promise<RunResul
   if (!account || !campaign) return finish("uebersprungen", "Konto oder Kampagne fehlt");
   if (account.paused) return finish("uebersprungen", "Konto pausiert");
   if (await killSwitch()) return finish("uebersprungen", "Not-Aus aktiv");
-  if (!campaign.active) return finish("uebersprungen", "Kampagne gestoppt");
+  // Von Hand gestartete Läufe gehen auch bei gestoppter Kampagne (die Kampagne bleibt gestoppt)
+  if (!campaign.active && !run.manual) return finish("uebersprungen", "Kampagne gestoppt");
 
   await log({ accountId: account.id, campaignId: campaign.id, action: "Lauf gestartet", detail: `${campaign.name}${provider.live ? "" : " (Simulation)"}` });
 
