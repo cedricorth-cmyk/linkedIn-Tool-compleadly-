@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { berlinDay, berlinTime, berlinWeekday } from "./time";
 import { guessGender } from "./gender";
 import { isOptOut } from "./optout";
+import { nameKey } from "./profile";
 import { rampedLimit, pickCount } from "./limits";
 import { publicIdFromUrl } from "./profile";
 import { seededRng } from "./rng";
@@ -62,5 +63,19 @@ describe("CSV-Import", () => {
     expect(people).toHaveLength(2);
     expect(people[1].lastName).toBe("Schulz; Dr.");
     expect(skipped).toBe(1);
+  });
+});
+
+describe("nameKey", () => {
+  it("normalisiert Namen aus CompLeadly", () => {
+    expect(nameKey("Michel Lieben 🧠")).toBe("name:michel lieben");
+    expect(nameKey("Dr. Khaled Bagban")).toBe("name:khaled bagban");
+    expect(nameKey("Dipl.-Ing. Thorsten Reinert")).toBe("name:thorsten reinert");
+    expect(nameKey("Christian Wydra, MBA")).toBe("name:christian wydra");
+    expect(nameKey("Giordano Righi - Liberty Morgan GmbH")).toBe("name:giordano righi");
+    expect(nameKey("Jürgen Lobach• 1.")).toBe("name:jürgen lobach");
+    expect(nameKey("Erhan .")).toBeNull();
+    expect(nameKey("Marvin R.")).toBeNull();
+    expect(nameKey("Marvin")).toBeNull();
   });
 });

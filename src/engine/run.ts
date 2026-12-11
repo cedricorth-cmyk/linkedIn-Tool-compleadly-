@@ -19,7 +19,7 @@ import { autoPause, handleIncomingMessage, syncRelations } from "./events";
 import { guessGender } from "./gender";
 import { delaySeconds, pickCount, remainingBudget, type DailyBudget } from "./limits";
 import { countKindSince, log, usedSince } from "./log";
-import { profileUrlFor } from "./profile";
+import { nameKey, profileUrlFor } from "./profile";
 import { ProviderError, type LinkedInProvider, type Profile } from "./provider";
 import type { Rng } from "./rng";
 import { berlinDay, berlinTime, startOfBerlinDay } from "./time";
@@ -164,8 +164,11 @@ async function note(ctx: Ctx, key: string, text: string) {
   await log({ accountId: ctx.account.id, campaignId: ctx.campaign.id, level: "warnung", action: "Hinweis", detail: text });
 }
 
-export async function isBlocked(accountId: number, p: { providerId?: string | null; publicId?: string | null; profileUrl?: string | null }) {
+export async function isBlocked(accountId: number, p: { providerId?: string | null; publicId?: string | null; profileUrl?: string | null; firstName?: string | null; lastName?: string | null }) {
   const conds = [];
+  // Aus CompLeadly ohne Profil-Link übernommene Personen: Abgleich über den Namen
+  const nk = nameKey(`${p.firstName ?? ""} ${p.lastName ?? ""}`);
+  if (nk) conds.push(eq(blocklist.profileUrl, nk));
   if (p.providerId) conds.push(eq(blocklist.providerId, p.providerId));
   if (p.publicId) conds.push(eq(blocklist.publicId, p.publicId));
   if (p.profileUrl) conds.push(eq(blocklist.profileUrl, p.profileUrl));

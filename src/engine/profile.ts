@@ -29,3 +29,21 @@ export function splitName(full: string): { firstName: string; lastName: string }
   if (parts.length <= 1) return { firstName: parts[0] ?? "", lastName: "" };
   return { firstName: parts.slice(0, -1).join(" "), lastName: parts[parts.length - 1] };
 }
+
+/**
+ * Namens-Schlüssel für die Sperrliste, wenn kein Profil-Link bekannt ist (z. B. aus CompLeadly).
+ * Erster Vorname + letzter Namensteil, ohne Titel, Zusätze und Emojis. Abgekürzte Nachnamen ergeben null.
+ */
+export function nameKey(full: string | null | undefined): string | null {
+  if (!full) return null;
+  let s = full.normalize("NFC").replace(/\s*[•·]\s*\d\.?\s*$/, "");
+  s = s.split(/,| [-|–] /)[0];
+  s = s.replace(/\b(dr|prof|dipl|ing|mag|med|rer|nat|phil)\.(-?[a-z]+\.)?/gi, " ");
+  s = s.toLowerCase().replace(/[^\p{L}\s.-]/gu, " ").replace(/\s+/g, " ").trim();
+  const parts = s.split(" ").filter(Boolean);
+  if (parts.length < 2) return null;
+  const first = parts[0].replace(/\.$/, "");
+  const last = parts[parts.length - 1];
+  if (first.length < 2 || last.length < 2 || last.endsWith(".")) return null;
+  return `name:${first} ${last}`;
+}
