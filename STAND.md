@@ -67,6 +67,8 @@ Ergebnis im Detail: `PRUEFUNG.md`. Behoben:
 ## Merkliste (Cedric, 11.12.2026, nicht sofort)
 - Statusbalken oben („kein Lauf geplant, Kampagne aktivieren“) passt sich nicht an, wenn eine Kampagne von Hand gestartet wird. Soll live zeigen: läuft gerade (Kampagne, Schritt), nächster Lauf, pausiert, Not-Aus.
 - Live-Ansicht wie in CompLeadly: Unipile arbeitet über API in der Cloud, ohne sichtbaren Browser, daher gibt es keinen Live-Screenshot. Vorschlag: eigene Live-Ansicht im Tool, die sich alle paar Sekunden aktualisiert: aktueller Schritt, Ziel-Profil (Name, Foto, Link), Fortschritt je Schritt (z. B. Besuche 2/3), Countdown bis zur nächsten Aktion (zufällige Pause), Warteschlange der nächsten Profile, laufendes Protokoll. Daten kommen aus runs/log_entries; Umsetzung per Server-Sent Events oder einfachem Abfragen alle 3–5 s.
+- Zielgruppe schwer zu finden: Suchlinks stehen nur in Kampagne → Bearbeiten → Feld „LinkedIn-Suchlinks“. Vorschlag: eigener Abschnitt „Zielgruppe“ oben in der Kampagne, Treffer-Vorschau (erste 10 Personen) direkt nach dem Eintragen, Hinweis auf der Kampagnenliste mit Link zum Feld.
+- Sales-Navigator-Links (linkedin.com/sales/search/people…) werden heute abgelehnt. Unipile kann sie lesen, aber nur mit Sales-Navigator-Abo auf dem Konto (Cedric hat kein Premium). Einbauen, sobald ein Konto Sales Navigator hat: Formular zulassen, Abo prüfen, sonst klare Meldung.
 
 ## Später
 
