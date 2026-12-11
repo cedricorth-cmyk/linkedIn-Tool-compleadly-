@@ -236,6 +236,29 @@ export async function saveCampaign(campaignId: number, _prev: FormState, formDat
   return { ok: "Gespeichert." };
 }
 
+/** Zielgruppe einer Kampagne wählen (direkt auf der Kampagnenseite). Übernimmt die Suchlinks; geänderte Links starten wieder beim ersten. */
+export async function setCampaignAudience(campaignId: number, formData: FormData) {
+  const user = await requireUser();
+  const campaign = await ownCampaign(user.id, campaignId);
+  const audienceId = Number(formData.get("audienceId")) || null;
+  let urls: string[] = [];
+  let name = "keine";
+  if (audienceId) {
+    const [a] = await db.select().from(targetAudiences).where(and(eq(targetAudiences.id, audienceId), eq(targetAudiences.accountId, campaign.accountId)));
+    if (!a) throw new Error("Zielgruppe nicht gefunden");
+    urls = a.searchUrls;
+    name = a.name;
+  }
+  if (audienceId === campaign.audienceId) return;
+  const searchChanged = urls.join("\n") !== campaign.searchUrls.join("\n");
+  await db.update(campaigns).set({
+    audienceId, searchUrls: urls,
+    ...(searchChanged ? { searchIndex: 0, searchCursor: null, searchExhaustedAt: null } : {}),
+  }).where(eq(campaigns.id, campaignId));
+  await addLog({ accountId: campaign.accountId, campaignId, action: "Kampagne geändert", detail: `Zielgruppe: ${name}` });
+  revalidatePath("/", "layout");
+}
+
 export async function createCampaign(accountId: number, formData: FormData) {
   const user = await requireUser();
   await ownAccount(user.id, accountId);
