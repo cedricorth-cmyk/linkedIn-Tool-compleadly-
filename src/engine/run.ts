@@ -12,6 +12,7 @@
  * ob das Konto pausiert wurde oder das Zeitfenster vorbei ist.
  */
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, or, ne, sql } from "drizzle-orm";
+import { autoVisitCount } from "@/lib/auto-limits";
 import { db, schema } from "@/db";
 import type { Campaign, Lead, LinkedinAccount } from "@/db/schema";
 import { renderMessage } from "@/lib/salutation";
@@ -95,10 +96,12 @@ export async function executeRun(runId: number, deps: RunDeps): Promise<RunResul
 
   const s = campaign.settings;
   const windowEnd = berlinTime(run.day, s.window.end);
+  // Automatisches Tageslimit: die Kampagne begrenzt nicht, es gilt das Konto-Limit
+  const BIG = 10_000;
   const caps: DailyBudget = {
-    invites: s.visitorInvites.max + s.invites.max,
-    visits: s.visitFollow.max,
-    messages: s.message1.max + s.message2.max + (s.inmail?.max ?? 0),
+    invites: s.visitorInvites.max + (s.auto?.einladen ? BIG : s.invites.max),
+    visits: s.auto?.besuchen ? BIG : s.visitFollow.max,
+    messages: (s.auto?.nachricht1 ? BIG : s.message1.max) + (s.auto?.nachricht2 ? BIG : s.message2.max) + (s.inmail?.max ?? 0),
   };
   const budget = remainingBudget(account.limits, account.rampStartedAt, now(), caps, await usedSince(account.id, startOfBerlinDay(now())));
   // Wochenlimit für Einladungen (rollierende 7 Tage, wie LinkedIn zählt)
@@ -300,11 +303,17 @@ async function invite(ctx: Ctx, lead: Lead, noteTemplate?: string): Promise<bool
   }
 }
 
+function autoVisits(ctx: Ctx): number {
+  const s = ctx.campaign.settings;
+  const target = s.auto?.einladen ? ctx.budget.invites : s.invites.max;
+  return autoVisitCount(ctx.budget.visits, target);
+}
+
 /* ---------- 2. Besuchen und folgen ---------- */
 async function stepVisitAndFollow(ctx: Ctx) {
   const s = ctx.campaign.settings;
   const adv = s.advanced;
-  const n = pickCount(ctx.deps.rng, s.visitFollow.min, s.visitFollow.max, ctx.budget.visits);
+  const n = s.auto?.besuchen ? autoVisits(ctx) : pickCount(ctx.deps.rng, s.visitFollow.min, s.visitFollow.max, ctx.budget.visits);
   if (n <= 0) return;
   await fillFromSearch(ctx, n);
   const [{ open }] = await db.select({ open: sql<number>`count(*)::int` }).from(leads)
@@ -445,7 +454,7 @@ async function fillFromSearch(ctx: Ctx, needed: number) {
 /* ---------- 3. Einladen ---------- */
 async function stepInvite(ctx: Ctx) {
   const s = ctx.campaign.settings;
-  const n = pickCount(ctx.deps.rng, s.invites.min, s.invites.max, ctx.budget.invites);
+  const n = s.auto?.einladen ? ctx.budget.invites : pickCount(ctx.deps.rng, s.invites.min, s.invites.max, ctx.budget.invites);
   if (n <= 0) return;
   // Erst einladen, wenn der Besuch mindestens 2 Std. her ist (wirkt natürlicher)
   const visitedBefore = new Date(ctx.deps.now().getTime() - 2 * 3600_000);
@@ -524,7 +533,7 @@ async function stepWithdraw(ctx: Ctx) {
   if (ctx.deps.approval) return;
   const s = ctx.campaign.settings.withdraw;
   const perDay = ctx.account.limits.withdrawPerDay ?? DEFAULT_WITHDRAW_PER_DAY;
-  const left = Math.min(s.max, perDay - await countKindSince(ctx.account.id, "rueckzug", startOfBerlinDay(ctx.deps.now())));
+  const left = Math.min(ctx.campaign.settings.auto?.zurueckziehen ? perDay : s.max, perDay - await countKindSince(ctx.account.id, "rueckzug", startOfBerlinDay(ctx.deps.now())));
   if (left <= 0) return;
   const cutoff = new Date(ctx.deps.now().getTime() - s.olderThanDays * 86400_000);
   const invitations = await guarded(ctx, () => ctx.deps.provider.sentInvitations());
@@ -625,7 +634,7 @@ async function ensureProviderId(ctx: Ctx, lead: Lead): Promise<Lead | null> {
 /* ---------- 5. Nachricht 1 ---------- */
 async function stepMessage1(ctx: Ctx) {
   const s = ctx.campaign.settings.message1;
-  const n = Math.min(s.max, ctx.budget.messages);
+  const n = ctx.campaign.settings.auto?.nachricht1 ? ctx.budget.messages : Math.min(s.max, ctx.budget.messages);
   if (n <= 0) return;
   if (!ctx.campaign.message1.trim()) return note(ctx, "m1text", "Nachricht 1 hat keinen Text, Schritt übersprungen");
   const since = new Date(ctx.deps.now().getTime() - s.maxConnectionAgeDays * 86400_000);
@@ -659,7 +668,7 @@ async function stepMessage1(ctx: Ctx) {
 /* ---------- 6. Nachricht 2 ---------- */
 async function stepMessage2(ctx: Ctx) {
   const s = ctx.campaign.settings.message2;
-  const n = Math.min(s.max, ctx.budget.messages);
+  const n = ctx.campaign.settings.auto?.nachricht2 ? ctx.budget.messages : Math.min(s.max, ctx.budget.messages);
   if (n <= 0) return;
   if (!ctx.campaign.message2.trim()) return note(ctx, "m2text", "Nachricht 2 hat keinen Text, Schritt übersprungen");
   const before = new Date(ctx.deps.now().getTime() - s.minDaysAfterMessage1 * 86400_000);

@@ -95,7 +95,11 @@ export type CampaignSettings = {
   inmail?: { max: number };
   /** Erweiterte Einstellungen wie in CompLeadly (alle optional, fehlend = aus) */
   advanced?: CampaignAdvanced;
+  /** Tageslimit automatisch aus den Konto-Limits (wie „Vorgegeben“ in CompLeadly); fehlend = von Hand */
+  auto?: Partial<Record<AutoFn, boolean>>;
 };
+
+export type AutoFn = "besuchen" | "einladen" | "nachricht1" | "nachricht2" | "zurueckziehen";
 
 export type CampaignAdvanced = {
   /** Besuchen und Folgen: auch folgen (Standard ja) */
