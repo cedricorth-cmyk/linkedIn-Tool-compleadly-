@@ -1,6 +1,7 @@
 "use server";
 
 import { parseWords } from "@/engine/filters";
+import { saveWeeklyPrefs } from "@/engine/weekly";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -728,4 +729,16 @@ export async function revokeClaudeToken(tokenId: number) {
   const user = await requireUser();
   await revokeMcpToken(user.id, tokenId);
   revalidatePath("/einstellungen");
+}
+
+/* ---------- Wochenbericht ---------- */
+
+export async function saveWeeklySettings(_prev: FormState, formData: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const weekday = Number(formData.get("weekday"));
+  const time = String(formData.get("time") ?? "");
+  if (!(weekday >= 0 && weekday <= 6) || !/^\d{2}:\d{2}$/.test(time)) return { error: "Bitte Wochentag und Uhrzeit angeben." };
+  await saveWeeklyPrefs(user.id, { on: formData.get("on") === "on", weekday, time });
+  revalidatePath("/einstellungen");
+  return { ok: "Gespeichert." };
 }
