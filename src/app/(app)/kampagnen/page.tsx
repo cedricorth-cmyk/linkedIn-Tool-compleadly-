@@ -38,7 +38,10 @@ export default async function CampaignsPage() {
 
   return (
     <div className="card">
-      <h1 className="h1">Meine Kampagnen</h1>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h1 className="h1">Meine Kampagnen</h1>
+        <Link href="/kampagnen/kalender" className="btn-secondary"><CalendarDays size={16} /> Kalender</Link>
+      </div>
       <p className="sub">Eine Kampagne ist eine automatische Abfolge von Schritten (Besuchen, Vernetzen, Nachrichten) für eine Zielgruppe.</p>
 
       <form action={createCampaign.bind(null, account.id)} className="mb-5 flex flex-wrap items-end gap-2">
