@@ -22,7 +22,7 @@ Auf Wunsch vorerst **nicht** enthalten: HubSpot-Übergabe und Montagsmeldung.
 - Ablauf je Lauf: Profilbesucher einladen, Besuchen und Folgen, **InMails an offene Profile**, Einladungen, Zurückziehen, Nachricht 1, Nachricht 2, **Beiträge liken**, **Unternehmensseiten folgen**
 - Tageslimits je Konto mit wöchentlicher Steigerung, zufällige Pausen zwischen Aktionen
 - Stopp bei Antwort, Absagen automatisch auf die Sperrliste, jede Nachricht nur einmal (auch auf Datenbank-Ebene)
-- Auto-Pause 48 bis 72 Std. bei Warnung, Einschränkung oder Verbindungsabbruch, Meldung per E-Mail
+- Auto-Pause bei Warnung, Einschränkung oder Verbindungsabbruch: erste in 90 Tagen 48 bis 54 Std., jede weitere 66 bis 72 Std. (wie CompLeadly 48/72). Weitere Warnungen während der Pause verlängern nicht. E-Mail mit Schritten zur Wiederherstellung
 - **Probelauf**: zeigt mit Texten, was ein Lauf jetzt tun würde, ohne etwas zu senden oder zu ändern
 - **Not-Aus** für alle Konten (Verwaltung), Warnung, wenn der Hintergrund-Prozess ausfällt
 - **CompLeadly-Import**: Leads, Status, Vernetzungsdatum und Chat-Verläufe (CSV oder JSON im CompLeadly-Format). Standard: alle gesperrt. Optional „Laufende Sequenzen fortsetzen“ für eindeutige Fälle.
@@ -32,7 +32,23 @@ Auf Wunsch vorerst **nicht** enthalten: HubSpot-Übergabe und Montagsmeldung.
 - **Oberfläche im CompLeadly-Stil**: weiße Kopfzeile mit Laufstatus, dunkle Seitenleiste mit Symbolen, Übersicht mit „Statistik heute“ und Aktivitäten, Kampagnenliste mit Status, Tagesfortschritt und Quoten, Kampagnen-Detail mit Schritt-Tabelle. Eigenes Logo, eigene Schrift (lokal eingebunden, kein Google Fonts).
 - Server-Paket: Docker Compose mit täglicher Datensicherung (14 Tage), Anleitung in `DEPLOY.md`
 
+## Prüfung 11.12.2026 (Simulator, CompLeadly-Doku, Unipile v2)
+
+Ergebnis im Detail: `PRUEFUNG.md`. Behoben:
+- Ein LinkedIn-Konto lässt sich nur noch einmal im Tool verbinden (sonst doppelte Automatik)
+- Webhook: schlägt die Verarbeitung fehl, wird die Wiederholung von Unipile nicht mehr verworfen
+- Nach einer Auto-Pause werden die Startwerte halbiert (Testkonten bleiben gleich), die Steigerung beginnt neu (mind. +1 je Woche); im Protokoll steht "Limits gesenkt"
+- Anrede mit Titel: „Herr Dr. Müller“, Geschlecht auch bei „Dr. Hans“ erkannt
+- Texthinweise in der Kampagne: über 300 Zeichen, Links, Preise
+- Wochenlimit für Einladungen je Konto (Standard 100 in rollierenden 7 Tagen), einstellbar
+- LinkedIn-Meldung „cannot_resend_yet“ stoppt die Einladungen für den Rest des Laufs (wurde vorher als „schon eingeladen“ übergangen)
+- Zeitplaner bearbeitet Konten parallel, Kapazität gemessen (`KAPAZITAET.md`)
+- **Limit-Voreinstellungen je Konto**: „Test“ (1 Einladung, 3 Besuche, 1 Nachricht, Standard für neue Konten), „Neues Konto“ (6/10/10, +2 je Woche bis 18/40/30), „Eingespielt“ (15/30/20 bis 20/40/40). Dazu Wochenlimit 100, Rückzug höchstens 25 am Tag. Alle Werte bleiben einzeln änderbar („Eigene Werte“), die Einstellungen zeigen die heutigen Limits und die Woche der Steigerung.
+- **LinkedIn-Abo** wird beim Verbinden über Unipile erkannt (Basis, Premium, Sales Navigator, Recruiter). Klappt das nicht, fragt die App in den Einstellungen mit einem Klick nach. Mit Abo: „Eingespielt“ bis 150 Einladungen je 7 Tage; ohne Abo keine InMails.
+
 ## Beim Unipile-Test zu prüfen
+
+- Pfad und Felder für das eigene Profil (`/{account}/users/me`: premium, sales_navigator, recruiter)
 
 - Profilbesucher: v2-Endpunkt `linkedin/analytics/profile-views`, ohne LinkedIn Premium eingeschränkt
 - Folgen von Personen: v2-Endpunkt `users/me/follow/{id}` (eingebaut). Unternehmensseiten folgen: laut Unipile-Support über Firmenprofil-ID + `users/me/follow/{id}` (eingebaut, im Test prüfen). Einladungen zur Firmenseite: v2 `linkedin/company/{id}/follow-requests` (nur Seiten-Admins, monatliches Kontingent; noch nicht eingebaut).

@@ -6,6 +6,7 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { profileUrlFor, publicIdFromUrl, splitName } from "./profile";
+import type { LinkedinPlan } from "@/db/schema";
 import {
   ProviderError, type LinkedInProvider, type Profile, type Relation, type SentInvitation,
 } from "./provider";
@@ -50,7 +51,9 @@ export function toProviderError(status: number, data: Json): ProviderError {
   const detail = String(data.detail ?? data.title ?? data.message ?? `HTTP ${status}`);
   const msg = `Unipile ${status}: ${type || detail}`;
   const all = `${type} ${detail}`.toLowerCase();
-  if (/already_invited|cannot_resend|already_connected|already_following|already (invited|connected|following)/.test(all)) {
+  // "cannot_resend_yet": LinkedIn nimmt gerade keine Einladung an (Wochenlimit oder kürzlich zurückgezogen)
+  if (/cannot_resend/.test(all)) return new ProviderError("invite_limit", msg);
+  if (/already_invited|already_connected|already_following|already (invited|connected|following)/.test(all)) {
     return new ProviderError("already_done", msg);
   }
   if (status === 401) return new ProviderError("credentials", msg);
@@ -267,6 +270,26 @@ export async function createHostedAuthLink(opts: { state: string; redirectUri: s
 /** Prüft ein Konto bei Unipile (nach Hosted Auth) */
 export async function getAccount(accountId: string): Promise<Json> {
   return call("GET", `/accounts/${encodeURIComponent(accountId)}`);
+}
+
+/**
+ * Eigenes Profil und LinkedIn-Abo des verbundenen Kontos.
+ * Unipile liefert premium (true/false) sowie sales_navigator / recruiter (Objekt, bei Fehler mit "error").
+ * PRÜFEN im Unipile-Test: genauer Pfad in v2 und Feldnamen.
+ */
+export async function getOwnProfile(accountId: string): Promise<{ providerId: string | null; plan: LinkedinPlan | null }> {
+  const data = await call("GET", `/${encodeURIComponent(accountId)}/users/me`);
+  return { providerId: str(data.provider_id) ?? str(data.id) ?? str(data.member_id), plan: planFromProfile(data) };
+}
+
+/** Abo aus dem eigenen Profil lesen. null = Antwort enthält keine Angabe (dann fragt die App nach). */
+export function planFromProfile(data: Json): LinkedinPlan | null {
+  const active = (v: unknown) => !!v && typeof v === "object" && !(v as Json).error;
+  if (active(data.recruiter)) return "recruiter";
+  if (active(data.sales_navigator)) return "sales_navigator";
+  if (data.premium === true || data.is_premium === true) return "premium";
+  if (data.premium === false || data.is_premium === false) return "basic";
+  return null;
 }
 
 /** Webhook-Endpunkt bei Unipile anlegen (einmalig, per Skript). Antwort enthält das Signatur-Geheimnis. */

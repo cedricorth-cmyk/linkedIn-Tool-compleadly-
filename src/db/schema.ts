@@ -17,15 +17,29 @@ export const users = pgTable("users", {
 
 export const accountStatus = pgEnum("account_status", ["test", "verbunden", "getrennt", "eingeschraenkt"]);
 
+export type LinkedinPlan = "basic" | "premium" | "sales_navigator" | "recruiter";
+
+export type LimitProfile = "test" | "neu" | "eingespielt" | "eigen";
+
 export type AccountLimits = {
+  /** Voreinstellung, aus der die Werte stammen (Anzeige; "eigen" = von Hand geändert) */
+  profile?: LimitProfile;
   /** Tageslimit Einladungen (alle Kampagnen zusammen) */
   invitesPerDay: number;
   /** Tageslimit Profilbesuche */
   visitsPerDay: number;
   /** Tageslimit Nachrichten */
   messagesPerDay: number;
+  /** Einladungen in den letzten 7 Tagen (rollierend). LinkedIn begrenzt pro Woche, ohne Angabe gilt 100. */
+  invitesPerWeek?: number;
   /** Um wie viel die Limits pro Woche steigen dürfen */
   rampPerWeek: number;
+  /** Obergrenzen, bis zu denen die Steigerung läuft (ohne Angabe: nur durch die Kampagne begrenzt) */
+  invitesMax?: number;
+  visitsMax?: number;
+  messagesMax?: number;
+  /** Einladungen zurückziehen: höchstens so viele am Tag (alle Kampagnen zusammen) */
+  withdrawPerDay?: number;
   /** Zufällige Pause zwischen zwei Aktionen, in Sekunden */
   delayMinSec?: number;
   delayMaxSec?: number;
@@ -51,9 +65,16 @@ export const linkedinAccounts = pgTable("linkedin_accounts", {
   /** LinkedIn-ID des eigenen Profils (um eigene Nachrichten zu erkennen) */
   selfProviderId: text("self_provider_id"),
   nextRelationSyncAt: timestamp("next_relation_sync_at", { withTimezone: true }),
+  /** LinkedIn-Abo: basic, premium, sales_navigator, recruiter; null = unbekannt */
+  linkedinPlan: text("linkedin_plan").$type<LinkedinPlan>(),
+  /** Woher das Abo bekannt ist: "erkannt" (über Unipile) oder "angegeben" (vom Nutzer) */
+  linkedinPlanSource: text("linkedin_plan_source"),
   lastStatusMessage: text("last_status_message"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [
+  // Ein LinkedIn-Konto darf nur an einem Konto im Tool hängen (sonst doppelte Automatik)
+  uniqueIndex("linkedin_accounts_unipile_uq").on(t.unipileAccountId),
+]);
 
 export type CampaignSettings = {
   visitorInvites: { max: number };

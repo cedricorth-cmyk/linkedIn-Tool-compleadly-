@@ -17,7 +17,7 @@ import type { Campaign, Lead, LinkedinAccount } from "@/db/schema";
 import { renderMessage } from "@/lib/salutation";
 import { autoPause, handleIncomingMessage, syncRelations } from "./events";
 import { guessGender } from "./gender";
-import { delaySeconds, pickCount, remainingBudget, type DailyBudget } from "./limits";
+import { DEFAULT_WITHDRAW_PER_DAY, capByWeek, delaySeconds, pickCount, remainingBudget, type DailyBudget } from "./limits";
 import { countKindSince, log, usedSince } from "./log";
 import { nameKey, profileUrlFor } from "./profile";
 import { ProviderError, type LinkedInProvider, type Profile } from "./provider";
@@ -93,6 +93,9 @@ export async function executeRun(runId: number, deps: RunDeps): Promise<RunResul
     messages: s.message1.max + s.message2.max + (s.inmail?.max ?? 0),
   };
   const budget = remainingBudget(account.limits, account.rampStartedAt, now(), caps, await usedSince(account.id, startOfBerlinDay(now())));
+  // Wochenlimit für Einladungen (rollierende 7 Tage, wie LinkedIn zählt)
+  const usedWeek = await usedSince(account.id, new Date(now().getTime() - 7 * 86400_000));
+  budget.invites = capByWeek(budget.invites, account.limits.invitesPerWeek, usedWeek.invites);
 
   const ctx: Ctx = { account, campaign, deps, budget, summary, run, windowEnd, notes: new Set() };
 
@@ -220,7 +223,7 @@ async function stepVisitors(ctx: Ctx) {
   }
   let done = 0;
   for (const v of viewers) {
-    if (done >= max) break;
+    if (done >= max || ctx.budget.invites <= 0) break;
     const { lead } = await upsertLead(ctx, v, "profilbesucher");
     if (!lead || lead.skipReason || !["neu", "besucht"].includes(lead.status)) continue;
     if (await isBlocked(ctx.account.id, lead)) {
@@ -249,6 +252,12 @@ async function invite(ctx: Ctx, lead: Lead): Promise<boolean> {
     ctx.budget.invites--;
     return true;
   } catch (e) {
+    if (e instanceof ProviderError && e.code === "invite_limit") {
+      // Nicht weiter gegen das Limit anlaufen: für den Rest des Laufs keine Einladungen mehr
+      ctx.budget.invites = 0;
+      await log({ accountId: ctx.account.id, campaignId: ctx.campaign.id, leadId: lead.id, level: "warnung", action: "Einladungslimit erreicht", detail: `LinkedIn nimmt gerade keine Einladung an (${lead.firstName} ${lead.lastName}). Keine weiteren Einladungen in diesem Lauf.` });
+      return false;
+    }
     if (e instanceof ProviderError && (e.code === "already_done" || e.code === "not_found")) {
       await db.update(leads).set({ skipReason: e.code === "already_done" ? "schon eingeladen" : "Profil nicht gefunden" }).where(eq(leads.id, lead.id));
       return false;
@@ -387,6 +396,7 @@ async function stepInMail(ctx: Ctx) {
   const n = Math.min(max, ctx.budget.messages);
   if (n <= 0) return;
   if (!ctx.campaign.inmailText.trim()) return note(ctx, "inmailtext", "InMail hat keinen Text, Schritt übersprungen");
+  if (ctx.account.linkedinPlan === "basic") return note(ctx, "inmailplan", "InMails brauchen LinkedIn Premium oder Sales Navigator, Schritt übersprungen");
   const visitedBefore = new Date(ctx.deps.now().getTime() - 2 * 3600_000);
   const candidates = await db.select().from(leads).where(and(
     eq(leads.campaignId, ctx.campaign.id), eq(leads.status, "besucht"), eq(leads.openProfile, true), isNull(leads.skipReason),
@@ -429,12 +439,14 @@ async function stepInMail(ctx: Ctx) {
 /* ---------- 4. Zurückziehen ---------- */
 async function stepWithdraw(ctx: Ctx) {
   const s = ctx.campaign.settings.withdraw;
-  if (s.max <= 0) return;
+  const perDay = ctx.account.limits.withdrawPerDay ?? DEFAULT_WITHDRAW_PER_DAY;
+  const left = Math.min(s.max, perDay - await countKindSince(ctx.account.id, "rueckzug", startOfBerlinDay(ctx.deps.now())));
+  if (left <= 0) return;
   const cutoff = new Date(ctx.deps.now().getTime() - s.olderThanDays * 86400_000);
   const invitations = await guarded(ctx, () => ctx.deps.provider.sentInvitations());
   let done = 0;
   for (const inv of invitations) {
-    if (done >= s.max) break;
+    if (done >= left) break;
     const lead = await findLeadByProfile(ctx.account.id, { providerId: inv.providerId, publicId: inv.publicId });
     const sentAt = inv.sentAt ?? lead?.invitedAt;
     if (!sentAt || sentAt > cutoff) continue;

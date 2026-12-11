@@ -13,7 +13,7 @@ import { unknownPlaceholders } from "@/lib/salutation";
 import { peopleFromCsv } from "@/lib/csv";
 import { parseCompleadlyFile } from "@/lib/compleadly";
 import { importCompleadlyRecords } from "@/engine/compleadly-import";
-import { DEFAULT_ACCOUNT_LIMITS, DEFAULT_CAMPAIGN_SETTINGS } from "@/lib/defaults";
+import { DEFAULT_ACCOUNT_LIMITS, DEFAULT_CAMPAIGN_SETTINGS, PLAN_LABEL } from "@/lib/defaults";
 import { addToBlocklist, handleAccountStatus, handleIncomingMessage } from "@/engine/events";
 import { normalizeProfileUrl, publicIdFromUrl } from "@/engine/profile";
 import { isBlocked, planManualRun } from "@/engine/run";
@@ -255,27 +255,51 @@ export async function dryRunCampaign(campaignId: number) {
 const accountSchema = z.object({
   name: z.string().trim().min(1, "Kontoname fehlt"),
   senderName: z.string().trim().max(80),
+  profile: z.enum(["test", "neu", "eingespielt", "eigen"]).default("eigen"),
   invitesPerDay: int(0, 100),
+  invitesMax: int(0, 100),
+  invitesPerWeek: int(0, 200),
   visitsPerDay: int(0, 200),
+  visitsMax: int(0, 200),
   messagesPerDay: int(0, 100),
+  messagesMax: int(0, 150),
   rampPerWeek: int(0, 20),
+  withdrawPerDay: int(0, 50),
   delayMinSec: int(10, 1800),
   delayMaxSec: int(10, 3600),
 });
 
 export async function saveAccount(accountId: number, _prev: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser();
-  await ownAccount(user.id, accountId);
+  const before = await ownAccount(user.id, accountId);
   const parsed = accountSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { name, senderName, ...limits } = parsed.data;
   if (limits.delayMinSec > limits.delayMaxSec) return { error: "Pause: „von“ darf nicht größer sein als „bis“." };
-  await db.update(linkedinAccounts).set({ name, senderName, limits }).where(eq(linkedinAccounts.id, accountId));
+  if (limits.invitesMax < limits.invitesPerDay || limits.visitsMax < limits.visitsPerDay || limits.messagesMax < limits.messagesPerDay) {
+    return { error: "Der Höchstwert darf nicht kleiner sein als der Startwert." };
+  }
+  // Neue Voreinstellung = Steigerung beginnt wieder bei Woche 1
+  const restartRamp = limits.profile !== "eigen" && limits.profile !== before.limits.profile;
+  await db.update(linkedinAccounts).set({ name, senderName, limits, ...(restartRamp ? { rampStartedAt: new Date() } : {}) })
+    .where(eq(linkedinAccounts.id, accountId));
   await addLog({
     accountId, action: "Einstellungen geändert",
-    detail: `Einladungen ${limits.invitesPerDay}, Besuche ${limits.visitsPerDay}, Nachrichten ${limits.messagesPerDay} pro Tag, Pause ${limits.delayMinSec}–${limits.delayMaxSec} s`,
+    detail: `Profil ${limits.profile}: Einladungen ${limits.invitesPerDay}–${limits.invitesMax} pro Tag / ${limits.invitesPerWeek} pro 7 Tage, Besuche ${limits.visitsPerDay}, Nachrichten ${limits.messagesPerDay} pro Tag, Pause ${limits.delayMinSec}–${limits.delayMaxSec} s`,
   });
   revalidatePath("/", "layout");
+  return { ok: "Gespeichert." };
+}
+
+/** LinkedIn-Abo von Hand angeben oder korrigieren */
+export async function setLinkedinPlan(accountId: number, _prev: FormState, formData: FormData): Promise<FormState> {
+  const user = await requireUser();
+  await ownAccount(user.id, accountId);
+  const plan = z.enum(["basic", "premium", "sales_navigator", "recruiter"]).safeParse(formData.get("plan"));
+  if (!plan.success) return { error: "Bitte ein Abo wählen." };
+  await db.update(linkedinAccounts).set({ linkedinPlan: plan.data, linkedinPlanSource: "angegeben" }).where(eq(linkedinAccounts.id, accountId));
+  await addLog({ accountId, action: "LinkedIn-Abo angegeben", detail: PLAN_LABEL[plan.data] });
+  revalidatePath("/einstellungen");
   return { ok: "Gespeichert." };
 }
 

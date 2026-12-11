@@ -5,7 +5,9 @@ import { activeAccount } from "@/lib/access";
 import { isLive } from "@/engine/providers";
 import { unipileConfigured } from "@/engine/unipile";
 import { simulateWarning } from "../actions";
-import { AccountForm, ImportForm, LiveForm, PasswordForm } from "./forms";
+import { AccountForm, ImportForm, LiveForm, PasswordForm, PlanForm } from "./forms";
+import { todaysLimits } from "@/engine/limits";
+import { usedSince } from "@/engine/log";
 
 const STATUS: Record<string, string> = {
   test: "Nicht verbunden (Simulation)",
@@ -24,6 +26,11 @@ export default async function SettingsPage({ searchParams }: PageProps<"/einstel
   const unipile = unipileConfigured();
   const campaignList = await db.select({ id: campaigns.id, name: campaigns.name }).from(campaigns).where(eq(campaigns.accountId, account.id));
   const serverLive = process.env.LINKEDIN_MODE === "live";
+  const now = new Date();
+  const today = {
+    ...todaysLimits(account.limits, account.rampStartedAt, now),
+    invitesLast7Days: (await usedSince(account.id, new Date(now.getTime() - 7 * 86400_000))).invites,
+  };
 
   return (
     <div className="max-w-3xl space-y-4">
@@ -37,6 +44,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/einstel
         </p>
         {sp.unipile === "verbunden" && <p className="text-sm text-emerald-700">Anmeldung bei LinkedIn abgeschlossen. Die Bestätigung kommt in wenigen Sekunden.</p>}
         {sp.unipile === "fehler" && <p className="text-sm text-red-600">Die Verbindung mit LinkedIn hat nicht geklappt. Bitte noch einmal versuchen.</p>}
+ {sp.unipile === "doppelt" && <p className="text-sm text-red-600">Dieses LinkedIn-Konto ist schon mit einem anderen Konto im Tool verbunden. Ein LinkedIn-Konto darf nur einmal laufen.</p>}
         {sp.unipile === "nicht-eingerichtet" && <p className="text-sm text-red-600">Der Unipile-Zugang ist auf dem Server noch nicht eingerichtet.</p>}
         <p className="text-sm text-slate-600">
           Die Anmeldung läuft direkt bei Unipile und LinkedIn. Dein LinkedIn-Passwort wird hier nie gespeichert.
@@ -61,7 +69,9 @@ export default async function SettingsPage({ searchParams }: PageProps<"/einstel
         {account.unipileAccountId ? <LiveForm account={account} /> : <p className="text-sm text-slate-500">Freigabe ist möglich, sobald LinkedIn verbunden ist.</p>}
       </section>
 
-      <AccountForm account={account} />
+      <PlanForm account={account} />
+
+      <AccountForm account={account} today={today} />
 
       <section className="card space-y-2">
         <h2 className="font-semibold">CompLeadly-Daten übernehmen</h2>

@@ -74,15 +74,25 @@ export async function tick(deps: TickDeps) {
   await db.update(runs).set({ status: "uebersprungen", finishedAt: now, error: "Zeitfenster verpasst" })
     .where(and(eq(runs.status, "geplant"), eq(runs.manual, false), lt(runs.plannedAt, new Date(now.getTime() - 6 * 3600_000))));
 
+  // Konten in kleinen Gruppen parallel bearbeiten: Ein langsamer Unipile-Aufruf bei einem Konto
+  // hält so nicht den Zeitplan aller anderen Konten auf.
   const accounts = await db.select().from(linkedinAccounts);
-  for (const account of accounts) {
-    try {
-      await tickAccount(account, deps);
-    } catch (e) {
-      await log({ accountId: account.id, level: "fehler", action: "Fehler im Zeitplaner", detail: (e as Error).message });
+  let next = 0;
+  const worker = async () => {
+    while (next < accounts.length) {
+      const account = accounts[next++];
+      try {
+        await tickAccount(account, deps);
+      } catch (e) {
+        await log({ accountId: account.id, level: "fehler", action: "Fehler im Zeitplaner", detail: (e as Error).message });
+      }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(TICK_PARALLEL, accounts.length) }, worker));
 }
+
+/** Wie viele Konten der Zeitplaner gleichzeitig bearbeitet */
+const TICK_PARALLEL = 5;
 
 async function tickAccount(account: LinkedinAccount, deps: TickDeps) {
   const now = deps.now();

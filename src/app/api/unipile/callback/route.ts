@@ -1,11 +1,12 @@
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { currentUser } from "@/lib/auth";
 import { ownAccount } from "@/lib/access";
 import { log } from "@/engine/log";
 import { verify } from "@/lib/signing";
-import { getAccount, unipileGet } from "@/engine/unipile";
+import { getAccount, getOwnProfile } from "@/engine/unipile";
+import { PLAN_LABEL } from "@/lib/defaults";
 
 /**
  * Rückkehr von der Unipile-Anmeldeseite (Hosted Auth v2).
@@ -23,14 +24,30 @@ export async function GET(req: Request) {
   const remote = await getAccount(unipileId).catch(() => null);
   if (!remote) redirect("/einstellungen?unipile=fehler");
 
-  // Eigene LinkedIn-ID merken (für die Erkennung eigener Nachrichten)
-  const me = await unipileGet(`/${encodeURIComponent(unipileId)}/users/me`).catch(() => null);
-  const selfProviderId = typeof me?.id === "string" && me.id ? me.id : null;
+  // Dasselbe LinkedIn-Konto darf nicht zweimal im Tool verbunden sein (sonst läuft die Automatik doppelt)
+  const [taken] = await db.select({ id: schema.linkedinAccounts.id }).from(schema.linkedinAccounts)
+    .where(and(eq(schema.linkedinAccounts.unipileAccountId, unipileId), ne(schema.linkedinAccounts.id, account.id)));
+  if (taken) {
+    await log({ accountId: account.id, level: "warnung", action: "Verbindung abgelehnt", detail: "Dieses LinkedIn-Konto ist bereits mit einem anderen Konto im Tool verbunden." });
+    redirect("/einstellungen?unipile=doppelt");
+  }
+
+  // LinkedIn-Abo und eigene LinkedIn-ID gleich mit abfragen (nur lesen). Klappt das nicht, fragt die App nach.
+  const me = await getOwnProfile(unipileId).catch(() => null);
+  const detected = me?.plan ?? null;
 
   // Freigabe für echten Versand bleibt aus, bis der Nutzer sie selbst einschaltet
   await db.update(schema.linkedinAccounts)
-    .set({ unipileAccountId: unipileId, status: "verbunden", lastStatusMessage: "", ...(selfProviderId ? { selfProviderId } : {}) })
+    .set({
+      unipileAccountId: unipileId, status: "verbunden", lastStatusMessage: "",
+      ...(me?.providerId ? { selfProviderId: me.providerId } : {}),
+      // Eine Angabe des Nutzers bleibt stehen, solange nichts erkannt wurde
+      ...(detected ? { linkedinPlan: detected, linkedinPlanSource: "erkannt" } : {}),
+    })
     .where(eq(schema.linkedinAccounts.id, account.id));
-  await log({ accountId: account.id, action: "LinkedIn verbunden", detail: "Versand ist noch nicht freigegeben." });
+  await log({
+    accountId: account.id, action: "LinkedIn verbunden",
+    detail: `Versand ist noch nicht freigegeben. LinkedIn-Abo: ${detected ? `${PLAN_LABEL[detected]} (erkannt)` : "nicht erkannt, bitte in den Einstellungen angeben"}.`,
+  });
   redirect("/einstellungen?unipile=verbunden");
 }
