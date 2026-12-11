@@ -19,7 +19,7 @@ import type { Campaign, Lead, LinkedinAccount } from "@/db/schema";
 import { renderMessage } from "@/lib/salutation";
 import { autoPause, handleIncomingMessage, syncRelations } from "./events";
 import { guessGender } from "./gender";
-import { DEFAULT_WITHDRAW_PER_DAY, capByWeek, delaySeconds, pickCount, remainingBudget, type DailyBudget } from "./limits";
+import { DEFAULT_WITHDRAW_PER_DAY, capByWeek, delaySeconds, pickCount, remainingBudget, todaysLimits, type DailyBudget } from "./limits";
 import { countKindSince, log, usedSince } from "./log";
 import { nameKey, profileUrlFor } from "./profile";
 import { expandSearchUrls } from "@/lib/search-url";
@@ -734,7 +734,8 @@ async function stepMessage2(ctx: Ctx) {
 
 /* ---------- Version 2: Beiträge liken ---------- */
 async function stepLikePosts(ctx: Ctx) {
-  const max = ctx.campaign.settings.likePosts?.max ?? 0;
+  const s = ctx.campaign.settings;
+  const max = s.auto?.liken ? todaysLimits(ctx.account.limits, ctx.account.rampStartedAt, ctx.deps.now()).visits : s.likePosts?.max ?? 0;
   if (max <= 0) return;
   const n = Math.max(0, max - (await countKindSince(ctx.account.id, "like", startOfBerlinDay(ctx.deps.now()))));
   const candidates = await db.select().from(leads).where(and(
@@ -766,7 +767,8 @@ async function stepLikePosts(ctx: Ctx) {
 
 /* ---------- Version 2: Unternehmensseiten folgen ---------- */
 async function stepFollowCompany(ctx: Ctx) {
-  const max = ctx.campaign.settings.followCompany?.max ?? 0;
+  const s = ctx.campaign.settings;
+  const max = s.auto?.firmen ? Math.min(todaysLimits(ctx.account.limits, ctx.account.rampStartedAt, ctx.deps.now()).visits, 15) : s.followCompany?.max ?? 0;
   if (max <= 0) return;
   const n = Math.max(0, max - (await countKindSince(ctx.account.id, "firma", startOfBerlinDay(ctx.deps.now()))));
   const candidates = await db.select().from(leads).where(and(

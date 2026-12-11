@@ -59,3 +59,17 @@ describe("Quelle je Funktion", () => {
     expect((await db.select({ n: count() }).from(messages))[0].n).toBe(1);
   });
 });
+
+import { autoLimit } from "@/lib/auto-limits";
+import { DEFAULT_CAMPAIGN_SETTINGS } from "@/lib/defaults";
+
+describe("Automatik für Liken und Firmen", () => {
+  const today = { invites: 6, visits: 20, messages: 10 };
+  it("Liken folgt dem Besuchslimit, Firmen höchstens 15", () => {
+    const s = { ...DEFAULT_CAMPAIGN_SETTINGS, auto: { liken: true, firmen: true } };
+    expect(autoLimit("liken", s, today, 25)).toBe(20);
+    expect(autoLimit("firmen", s, today, 25)).toBe(15);
+    expect(autoLimit("firmen", s, { ...today, visits: 8 }, 25)).toBe(8);
+    expect(autoLimit("liken", DEFAULT_CAMPAIGN_SETTINGS, today, 25)).toBeNull();
+  });
+});

@@ -1,6 +1,6 @@
 import type { AutoFn, CampaignSettings } from "@/db/schema";
 
-export const AUTO_FNS: AutoFn[] = ["besuchen", "einladen", "nachricht1", "nachricht2", "zurueckziehen"];
+export const AUTO_FNS: AutoFn[] = ["besuchen", "einladen", "nachricht1", "nachricht2", "zurueckziehen", "liken", "firmen"];
 
 /**
  * Automatisch: so viele Besuche, wie „Vernetzen“ braucht, plus 5 Puffer für übersprungene Profile
@@ -18,6 +18,10 @@ export function autoLimit(fn: string, s: CampaignSettings, today: { invites: num
     case "einladen": return today.invites;
     case "nachricht1": case "nachricht2": return today.messages;
     case "zurueckziehen": return withdrawPerDay;
+    // Wie in CompLeadly („VisitLikesCount“): so viele Likes wie Besuche, nie mehr als das Besuchslimit des Kontos
+    case "liken": return today.visits;
+    // CompLeadly erlaubt höchstens 15 Firmen je Lauf
+    case "firmen": return Math.min(today.visits, 15);
     default: return null;
   }
 }
