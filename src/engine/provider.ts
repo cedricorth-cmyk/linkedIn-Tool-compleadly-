@@ -20,6 +20,11 @@ export type Profile = {
   isRelation?: boolean;
   /** Offene Einladung von uns */
   invitationPending?: boolean;
+  /** LinkedIn Premium (nur beim Besuch bekannt) */
+  premium?: boolean | null;
+  /** Anzahl Kontakte und Follower (nur beim Besuch bekannt) */
+  connections?: number | null;
+  followers?: number | null;
 };
 
 export type SentInvitation = { invitationId: string; providerId: string | null; publicId: string | null; sentAt: Date | null };
@@ -57,7 +62,8 @@ export interface LinkedInProvider {
   likeLatestPost(providerId: string): Promise<boolean>;
   /** Version 2: Unternehmensseite folgen */
   followCompany(companyProviderId: string): Promise<void>;
-  invite(providerId: string): Promise<{ invitationId: string }>;
+  /** note: Notiz zur Einladung (leer = ohne Notiz, höchstens 300 Zeichen) */
+  invite(providerId: string, note?: string): Promise<{ invitationId: string }>;
   sentInvitations(): Promise<SentInvitation[]>;
   cancelInvitation(invitationId: string): Promise<void>;
   /** Neueste Vernetzungen */
