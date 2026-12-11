@@ -59,6 +59,10 @@ Ergebnis im Detail: `PRUEFUNG.md`. Behoben:
 - Ob der Besuch über `visit-profile` (notify_visit_token) bei der Person als Besuch erscheint
 - Verzögerung des Webhooks `relation.new` (v1: bis 8 Std.); zur Sicherheit gleicht das Tool alle 3 bis 6 Std. ab
 
+## Merkliste (Cedric, 11.12.2026, nicht sofort)
+- Statusbalken oben („kein Lauf geplant, Kampagne aktivieren“) passt sich nicht an, wenn eine Kampagne von Hand gestartet wird. Soll live zeigen: läuft gerade (Kampagne, Schritt), nächster Lauf, pausiert, Not-Aus.
+- Live-Ansicht wie in CompLeadly: Unipile arbeitet über API in der Cloud, ohne sichtbaren Browser, daher gibt es keinen Live-Screenshot. Vorschlag: eigene Live-Ansicht im Tool, die sich alle paar Sekunden aktualisiert: aktueller Schritt, Ziel-Profil (Name, Foto, Link), Fortschritt je Schritt (z. B. Besuche 2/3), Countdown bis zur nächsten Aktion (zufällige Pause), Warteschlange der nächsten Profile, laufendes Protokoll. Daten kommen aus runs/log_entries; Umsetzung per Server-Sent Events oder einfachem Abfragen alle 3–5 s.
+
 ## Später
 
 - Einladungen zur Unternehmensseite einbauen (v2 `follow-requests`)
