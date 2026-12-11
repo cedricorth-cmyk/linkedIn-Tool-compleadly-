@@ -28,7 +28,7 @@ import type { Rng } from "./rng";
 import { berlinDay, berlinTime, startOfBerlinDay } from "./time";
 import { killSwitch } from "./settings";
 import { isSalesNavUrl } from "@/lib/search-links";
-import { parseSource } from "@/lib/lead-source";
+import { parseSource, sourceLabel } from "@/lib/lead-source";
 import { NotApproved, isApproved, type Approval } from "./approved";
 import { genderSkip, headlineSkip, messageSkip, profileSkip } from "./filters";
 import { sendMail } from "./notify";
@@ -277,6 +277,27 @@ function fromSource(ctx: Ctx, fn: string) {
   }
 }
 
+/** Warum ein Schritt nichts tun konnte: steht im Protokoll, damit „Starten“ nie wortlos bleibt */
+const EMPTY_HINT: Record<string, [string, string]> = {
+  einladen: ["Vernetzen", "Eingeladen werden nur besuchte Personen, deren Besuch mindestens 2 Stunden her ist."],
+  inmail: ["InMail", "InMails gehen nur an besuchte Personen mit offenem Profil."],
+  nachricht1: ["Kampagnennachricht 1", "Nachricht 1 geht nur an neu Vernetzte (höchstens so alt wie eingestellt), die noch keine Nachricht haben."],
+  nachricht2: ["Kampagnennachricht 2", "Nachricht 2 geht nur an Personen, die Nachricht 1 vor genug Tagen bekamen und nicht geantwortet haben."],
+  liken: ["Beiträge liken", "Geliked wird nur bei Personen, mit denen du vernetzt bist und die das Tool schon kennt."],
+  firmen: ["Unternehmensseiten folgen", "Gefolgt wird nur den Firmen besuchter Personen mit bekannter Firma."],
+};
+async function emptyStep(ctx: Ctx, fn: string) {
+  const key = `leer-${fn}`;
+  if (ctx.notes.has(key)) return;
+  ctx.notes.add(key);
+  const [label, hint] = EMPTY_HINT[fn] ?? [fn, ""];
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(leads).where(fromSource(ctx, fn));
+  await log({
+    accountId: ctx.account.id, campaignId: ctx.campaign.id, action: "Keine passenden Personen",
+    detail: `${label}: nichts zu tun. Quelle „${sourceLabel(ctx.campaign.settings.sources?.[fn], [])}“ enthält ${n} bekannte Person${n === 1 ? "" : "en"}, keine davon passt gerade. ${hint}`,
+  });
+}
+
 /* ---------- 1. Profilbesucher einladen ---------- */
 async function stepVisitors(ctx: Ctx) {
   const max = Math.min(ctx.campaign.settings.visitorInvites.max, ctx.budget.invites);
@@ -494,6 +515,7 @@ async function stepInvite(ctx: Ctx) {
   const candidates = await db.select().from(leads).where(and(
     fromSource(ctx, "einladen"), eq(leads.status, "besucht"), isNull(leads.skipReason), lte(leads.visitedAt, visitedBefore),
   )).orderBy(asc(leads.visitedAt)).limit(n * 2);
+  if (candidates.length === 0) await emptyStep(ctx, "einladen");
   let done = 0;
   for (const lead of candidates) {
     if (!isApproved(ctx.deps.approval, lead)) continue;
@@ -525,6 +547,7 @@ async function stepInMail(ctx: Ctx) {
     fromSource(ctx, "inmail"), eq(leads.status, "besucht"), eq(leads.openProfile, true), isNull(leads.skipReason),
     isNull(leads.inmailAt), isNotNull(leads.providerId), lte(leads.visitedAt, visitedBefore),
   )).orderBy(asc(leads.visitedAt)).limit(n * 2);
+  if (candidates.length === 0) await emptyStep(ctx, "inmail");
   let done = 0;
   for (const c of candidates) {
     if (!isApproved(ctx.deps.approval, c)) continue;
@@ -675,6 +698,7 @@ async function stepMessage1(ctx: Ctx) {
     fromSource(ctx, "nachricht1"), eq(leads.status, "vernetzt"), isNull(leads.skipReason),
     isNull(leads.message1At), gte(leads.connectedAt, since),
   )).orderBy(asc(leads.connectedAt)).limit(n * 2);
+  if (candidates.length === 0) await emptyStep(ctx, "nachricht1");
   let done = 0;
   for (const c of candidates) {
     if (!isApproved(ctx.deps.approval, c)) continue;
@@ -709,6 +733,7 @@ async function stepMessage2(ctx: Ctx) {
     fromSource(ctx, "nachricht2"), eq(leads.status, "nachricht1"), isNull(leads.skipReason),
     isNull(leads.repliedAt), isNull(leads.message2At), lte(leads.message1At, before),
   )).orderBy(asc(leads.message1At)).limit(n * 2);
+  if (candidates.length === 0) await emptyStep(ctx, "nachricht2");
   let done = 0;
   for (const c of candidates) {
     if (!isApproved(ctx.deps.approval, c)) continue;
@@ -744,6 +769,7 @@ async function stepLikePosts(ctx: Ctx) {
     fromSource(ctx, "liken"), inArray(leads.status, ["vernetzt", "nachricht1", "nachricht2"]),
     isNull(leads.likedAt), isNull(leads.repliedAt), isNotNull(leads.providerId),
   )).orderBy(desc(leads.connectedAt)).limit(n * 2);
+  if (candidates.length === 0) await emptyStep(ctx, "liken");
   let done = 0;
   for (const lead of candidates) {
     if (!isApproved(ctx.deps.approval, lead)) continue;
@@ -777,6 +803,7 @@ async function stepFollowCompany(ctx: Ctx) {
     fromSource(ctx, "firmen"), isNotNull(leads.companyProviderId), isNull(leads.companyFollowedAt), isNull(leads.skipReason),
     inArray(leads.status, ["besucht", "eingeladen", "vernetzt", "nachricht1", "nachricht2"]),
   )).orderBy(asc(leads.visitedAt)).limit(n * 3);
+  if (candidates.length === 0) await emptyStep(ctx, "firmen");
   let done = 0;
   for (const lead of candidates) {
     if (!isApproved(ctx.deps.approval, lead) || (ctx.deps.approval && !ctx.deps.approval.companies.includes(lead.companyProviderId!))) continue;
