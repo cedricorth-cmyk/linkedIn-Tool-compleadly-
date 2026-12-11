@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
-import { Ban, Bot, LayoutDashboard, MessageSquare, Users, Workflow, ChevronDown, CreditCard, KeyRound, LifeBuoy, LogOut, PlayCircle, ScrollText, Settings, Shield, UserRound } from "lucide-react";
+import { Ban, Bot, LayoutDashboard, MessageSquare, Target, Users, Workflow, ChevronDown, CreditCard, KeyRound, LifeBuoy, LogOut, PlayCircle, ScrollText, Settings, Shield, UserRound } from "lucide-react";
 
 /** Profilmenü hinter dem Namenskürzel oben rechts */
 export function ProfileMenu({ name, email, initials, isAdmin, logout }: {
@@ -27,6 +27,7 @@ export function ProfileMenu({ name, email, initials, isAdmin, logout }: {
   const main = [
     { href: "/", label: "Übersicht", Icon: LayoutDashboard },
     { href: "/kampagnen", label: "Kampagnen", Icon: Workflow },
+    { href: "/zielgruppen", label: "Zielgruppen", Icon: Target },
     { href: "/leads", label: "Leads", Icon: Users },
     { href: "/antworten", label: "Antworten", Icon: MessageSquare },
   ];

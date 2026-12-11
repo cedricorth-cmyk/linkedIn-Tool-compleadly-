@@ -95,6 +95,17 @@ export type CampaignSettings = {
   inmail?: { max: number };
 };
 
+/** Zielgruppe: benannte Suchlinks, in mehreren Kampagnen nutzbar */
+export const targetAudiences = pgTable("target_audiences", {
+  id: serial("id").primaryKey(),
+  accountId: integer("account_id").notNull().references(() => linkedinAccounts.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  searchUrls: text("search_urls").array().default(sql`'{}'::text[]`).notNull(),
+  note: text("note").default("").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const campaigns = pgTable("campaigns", {
   id: serial("id").primaryKey(),
   accountId: integer("account_id").notNull().references(() => linkedinAccounts.id, { onDelete: "cascade" }),
@@ -102,6 +113,8 @@ export const campaigns = pgTable("campaigns", {
   /** Wochentage 0 = Sonntag … 6 = Samstag */
   weekdays: integer("weekdays").array().notNull(),
   active: boolean("active").default(true).notNull(),
+  /** Gewählte Zielgruppe (Reiter Zielgruppen). Ihre Suchlinks werden in searchUrls gespiegelt. */
+  audienceId: integer("audience_id").references(() => targetAudiences.id, { onDelete: "set null" }),
   /** LinkedIn-Such-URLs der Zielgruppe (normale Suche), werden nacheinander abgearbeitet */
   searchUrls: text("search_urls").array().default(sql`'{}'::text[]`).notNull(),
   /** Welche Such-URL gerade dran ist */

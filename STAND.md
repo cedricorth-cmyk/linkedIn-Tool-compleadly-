@@ -70,6 +70,7 @@ Ergebnis im Detail: `PRUEFUNG.md`. Behoben:
 - Zielgruppe schwer zu finden: Suchlinks stehen nur in Kampagne → Bearbeiten → Feld „LinkedIn-Suchlinks“. Vorschlag: eigener Abschnitt „Zielgruppe“ oben in der Kampagne, Treffer-Vorschau (erste 10 Personen) direkt nach dem Eintragen, Hinweis auf der Kampagnenliste mit Link zum Feld.
 - Sales-Navigator-Links (linkedin.com/sales/search/people…) werden heute abgelehnt. Unipile kann sie lesen, aber nur mit Sales-Navigator-Abo auf dem Konto (Cedric hat kein Premium). Einbauen, sobald ein Konto Sales Navigator hat: Formular zulassen, Abo prüfen, sonst klare Meldung.
 - Profilmenü über das Namenskürzel (Cedric 11.12.): gebaut im PR „Kampagne in Funktionen“. Offen: Name/E-Mail selbst ändern, Abrechnung mit Inhalt (erst mit Kunden-Konten), E-Mail-Versand für „Passwort zurücksetzen“ (Vorschlag Brevo, Frankreich, kostenlos bis 300 Mails/Tag, SMTP; braucht Cedrics Anmeldung, dann SMTP_HOST/SMTP_FROM usw. in .env).
+- Kampagne schlank (Cedric 11.12.): Liste nur mit Funktionsnamen, je Funktion eigene Seite /kampagnen/[id]/[fn] (speichert nur ihre Felder, `_fields`). Reiter Zielgruppen (Tabelle target_audiences, campaigns.audience_id; Suchlinks werden in campaigns.search_urls gespiegelt). Sales-Navigator-Links erlaubt, ohne SN-Abo im Lauf übersprungen. Offen: CompLeadly-Unterseiten (erweiterte Einstellungen je Funktion) ansehen und nachbauen.
 
 ## Später
 

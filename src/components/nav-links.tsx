@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, MessageSquare, Users, Workflow } from "lucide-react";
+import { LayoutDashboard, MessageSquare, Target, Users, Workflow } from "lucide-react";
 
 const LINKS = [
   { href: "/", label: "Übersicht", icon: LayoutDashboard },
   { href: "/kampagnen", label: "Kampagnen", icon: Workflow },
+  { href: "/zielgruppen", label: "Zielgruppen", icon: Target },
   { href: "/leads", label: "Leads", icon: Users },
   { href: "/antworten", label: "Antworten", icon: MessageSquare },
 ];

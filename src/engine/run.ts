@@ -25,6 +25,7 @@ import { ProviderError, type LinkedInProvider, type Profile } from "./provider";
 import type { Rng } from "./rng";
 import { berlinDay, berlinTime, startOfBerlinDay } from "./time";
 import { killSwitch } from "./settings";
+import { isSalesNavUrl } from "@/lib/search-links";
 import { NotApproved, isApproved, type Approval } from "./approved";
 
 const { leads, runs, linkedinAccounts, campaigns, messages, blocklist } = schema;
@@ -385,8 +386,17 @@ async function fillFromSearch(ctx: Ctx, needed: number) {
     if (c.searchExhaustedAt || c.searchIndex >= urls.length) {
       return note(ctx, "exhausted", `Zielgruppe ${c.name} ist ausgeschöpft. Bitte neue Suchlinks eintragen oder Leads importieren.`);
     }
-    await checkpoint(ctx);
     const url = urls[c.searchIndex];
+    // Sales-Navigator-Links gehen nur mit Sales-Navigator-Abo: sonst überspringen und Bescheid geben
+    if (isSalesNavUrl(url) && ctx.account.linkedinPlan !== "sales_navigator") {
+      await note(ctx, `salesnav-${c.searchIndex}`, `Zielgruppe ${c.name}: Sales-Navigator-Link übersprungen, das Konto hat kein Sales Navigator`);
+      c.searchIndex += 1;
+      c.searchCursor = null;
+      if (c.searchIndex >= urls.length) c.searchExhaustedAt = ctx.deps.now();
+      await db.update(campaigns).set({ searchIndex: c.searchIndex, searchCursor: null, searchExhaustedAt: c.searchExhaustedAt }).where(eq(campaigns.id, c.id));
+      continue;
+    }
+    await checkpoint(ctx);
     const res = await guarded(ctx, () => ctx.deps.provider.search(url, c.searchCursor));
     for (const p of res.profiles) {
       // Außerhalb des Netzwerks zeigt LinkedIn nur „LinkedIn Member“: nicht ansprechbar, überspringen

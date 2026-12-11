@@ -9,7 +9,9 @@ import { requireUser } from "@/lib/auth";
 import { ownAccount, ownCampaign } from "@/lib/access";
 import { deleteCampaign, dryRunCampaign, startRunNow, toggleCampaign } from "../../actions";
 import { ConfirmButton } from "@/components/confirm-button";
-import { CampaignForm, LeadImportForm } from "./form";
+import { LeadImportForm } from "./form";
+import { CAMPAIGN_FUNCTIONS } from "@/lib/campaign-functions";
+import { ChevronRight } from "lucide-react";
 
 export default async function CampaignPage({ params, searchParams }: PageProps<"/kampagnen/[id]">) {
   const user = await requireUser();
@@ -63,7 +65,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
             <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand"><Send size={22} /></span>
             <div>
               <h1 className="h1">{campaign.name}</h1>
-              <p className="max-w-xl text-sm text-slate-500">Die Funktionen laufen je Lauf von oben nach unten. Tippe unten auf eine Funktion, um sie einzustellen.</p>
+              <p className="max-w-xl text-sm text-slate-500">Tippe auf eine Funktion, um sie einzustellen.</p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -72,7 +74,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
             <form action={toggleCampaign.bind(null, campaign.id)}><button className={campaign.active ? "btn-danger" : "btn-primary"}><Power size={16} /> {campaign.active ? "Stoppen" : "Aktivieren"}</button></form>
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        <div className="hidden gap-3 md:grid md:grid-cols-5">
           {tiles.map((x) => (
             <div key={x.label} className="flex items-center gap-3 rounded-xl border border-slate-200 p-3">
               <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand"><x.Icon size={17} /></span>
@@ -88,9 +90,26 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
       </section>
       {fehlt && <p className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-800">Aktivieren geht erst, wenn {fehlt} einen Text hat (oder der Schritt auf 0 steht).</p>}
       {!fehlt && !campaign.active && (!campaign.message1.trim() || !campaign.message2.trim()) && (
-        <p className="mb-4 rounded-md bg-slate-50 p-3 text-sm text-slate-600">Bitte unten bei Nachricht 1 und Nachricht 2 die Texte für diese Kampagne eintragen.</p>
+        <p className="mb-4 rounded-md bg-slate-50 p-3 text-sm text-slate-600">Bitte bei Kampagnennachricht 1 und 2 die Texte für diese Kampagne eintragen.</p>
       )}
-      <CampaignForm campaign={campaign} senderName={account.senderName} today={Object.fromEntries(steps.map((x) => [x.a, x.done]))} />
+      <section className="card overflow-hidden p-0">
+        <h2 className="border-b border-slate-100 px-4 py-3 font-semibold">Funktionen</h2>
+        <ul>
+          {CAMPAIGN_FUNCTIONS.map((f) => {
+            const off = f.max ? f.max(campaign.settings) <= 0 : false;
+            return (
+              <li key={f.key} className="border-b border-slate-100 last:border-b-0">
+                <Link href={`/kampagnen/${campaign.id}/${f.key}`} className="flex items-center gap-3 px-4 py-3 !text-slate-800 hover:bg-slate-50">
+                  <span className={`grid size-9 shrink-0 place-items-center rounded-lg ${off ? "bg-slate-100 text-slate-400" : "bg-emerald-50 text-emerald-600"}`}><f.Icon size={17} /></span>
+                  <span className={`flex-1 font-semibold ${off ? "text-slate-400" : ""}`}>{f.name}</span>
+                  {off && <span className="text-xs text-slate-400">aus</span>}
+                  <ChevronRight size={18} className="text-slate-400" aria-hidden />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
       <section className="card space-y-2">
         <h2 className="font-semibold">Leads importieren</h2>
         <p className="text-sm text-slate-600">
