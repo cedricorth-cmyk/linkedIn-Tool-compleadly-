@@ -12,6 +12,7 @@
  * ob das Konto pausiert wurde oder das Zeitfenster vorbei ist.
  */
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, or, ne, sql } from "drizzle-orm";
+import { reduceForRepeat, stepOrder, SUMMARY_KEY, type StepKey } from "@/lib/step-order";
 import { autoVisitCount } from "@/lib/auto-limits";
 import { db, schema } from "@/db";
 import type { Campaign, Lead, LinkedinAccount } from "@/db/schema";
@@ -111,17 +112,22 @@ export async function executeRun(runId: number, deps: RunDeps): Promise<RunResul
   const ctx: Ctx = { account, campaign, deps, budget, summary, run, windowEnd, notes: new Set() };
 
   try {
-    await stepVisitors(ctx);
-    await stepVisitAndFollow(ctx);
-    await stepInMail(ctx);
-    await stepInvite(ctx);
-    await stepWithdraw(ctx);
-    await checkpoint(ctx, false);
-    summary.neueVernetzungen += await guarded(ctx, () => syncRelations(account, provider, now(), rng));
-    await stepMessage1(ctx);
-    await stepMessage2(ctx);
-    await stepLikePosts(ctx);
-    await stepFollowCompany(ctx);
+    // Schritte in der Reihenfolge der Kampagne; Funktionen dürfen mehrfach vorkommen
+    let synced = false;
+    const sync = async () => {
+      if (synced) return;
+      synced = true;
+      await checkpoint(ctx, false);
+      summary.neueVernetzungen += await guarded(ctx, () => syncRelations(account, provider, now(), rng));
+    };
+    for (const key of stepOrder(campaign.settings)) {
+      // Vor der ersten Nachricht: angenommene Einladungen abgleichen (neue Kontakte für Nachricht 1)
+      if (key === "nachricht1" || key === "nachricht2") await sync();
+      const used = summary[SUMMARY_KEY[key]] ?? 0;
+      const stepCtx: Ctx = used ? { ...ctx, campaign: { ...campaign, settings: reduceForRepeat(key, campaign.settings, used) } } : ctx;
+      await STEPS[key](stepCtx);
+    }
+    await sync();
   } catch (e) {
     if (e instanceof StopRun || e instanceof NotApproved) return finish("abgebrochen", e.message);
     const msg = (e as Error).message;
@@ -130,6 +136,12 @@ export async function executeRun(runId: number, deps: RunDeps): Promise<RunResul
   }
   return finish("fertig");
 }
+
+const STEPS: Record<StepKey, (ctx: Ctx) => Promise<unknown>> = {
+  profilbesucher: (c) => stepVisitors(c), besuchen: (c) => stepVisitAndFollow(c), inmail: (c) => stepInMail(c),
+  einladen: (c) => stepInvite(c), zurueckziehen: (c) => stepWithdraw(c), nachricht1: (c) => stepMessage1(c),
+  nachricht2: (c) => stepMessage2(c), liken: (c) => stepLikePosts(c), firmen: (c) => stepFollowCompany(c),
+};
 
 const LABEL: Record<string, string> = {
   profilbesucherEingeladen: "Profilbesucher eingeladen", besucht: "besucht", gefolgt: "gefolgt", eingeladen: "eingeladen",

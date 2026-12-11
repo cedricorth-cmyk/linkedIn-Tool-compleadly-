@@ -12,8 +12,9 @@ import { ownAccount, ownCampaign } from "@/lib/access";
 import { deleteCampaign, dryRunCampaign, startRunNow, toggleCampaign } from "../../actions";
 import { ConfirmButton } from "@/components/confirm-button";
 import { LeadImportForm } from "./form";
-import { CAMPAIGN_FUNCTIONS } from "@/lib/campaign-functions";
-import { CheckCircle2, ChevronRight } from "lucide-react";
+import { campaignFunction } from "@/lib/campaign-functions";
+import { DEFAULT_ORDER, stepOrder } from "@/lib/step-order";
+import { CheckCircle2, ChevronRight, ListOrdered } from "lucide-react";
 
 export default async function CampaignPage({ params, searchParams }: PageProps<"/kampagnen/[id]">) {
   const user = await requireUser();
@@ -67,6 +68,18 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   const actionsToday = todayByAction.filter((x) => LINKEDIN_ACTIONS.has(x.action)).reduce((a, x) => a + x.n, 0);
   const planToday = active.reduce((a, x) => a + x.max, 0);
   const progress = Math.min(100, Math.round((actionsToday / Math.max(1, planToday)) * 100));
+  // Funktionsliste in der Reihenfolge der Kampagne (mehrfach eingeplante Funktionen als weitere Durchgänge)
+  const order = stepOrder(s);
+  const passes = new Map<string, number>();
+  const listRows = [
+    { f: campaignFunction("allgemein")!, rowKey: "allgemein", pass: 1, planned: true },
+    ...order.map((k, i) => {
+      const pass = (passes.get(k) ?? 0) + 1;
+      passes.set(k, pass);
+      return { f: campaignFunction(k)!, rowKey: `${k}-${i}`, pass, planned: true };
+    }),
+    ...DEFAULT_ORDER.filter((k) => !order.includes(k)).map((k) => ({ f: campaignFunction(k)!, rowKey: `${k}-x`, pass: 1, planned: false })),
+  ];
   const tiles = [
     { label: "Schritte", value: `${active.length} / ${steps.length}`, note: "aktiviert", Icon: ListChecks },
     { label: "Fortschritt heute", value: `${progress} %`, Icon: Gauge, bar: progress },
@@ -112,19 +125,32 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         <p className="mb-4 rounded-md bg-slate-50 p-3 text-sm text-slate-600">Bitte bei Kampagnennachricht 1 und 2 die Texte für diese Kampagne eintragen.</p>
       )}
       <section className="card overflow-hidden p-0">
-        <h2 className="border-b border-slate-100 px-4 py-3 font-semibold">Funktionen</h2>
+        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+          <h2 className="font-semibold">Funktionen</h2>
+          <Link href={`/kampagnen/${campaign.id}/reihenfolge`} className="inline-flex items-center gap-1 text-sm"><ListOrdered size={15} /> Reihenfolge ändern</Link>
+        </div>
         <ul>
-          {CAMPAIGN_FUNCTIONS.map((f) => {
+          {listRows.map(({ f, rowKey, pass, planned }) => {
+            if (pass > 1) {
+              return (
+                <li key={rowKey} className="border-b border-slate-100 last:border-b-0">
+                  <Link href={`/kampagnen/${campaign.id}/${f.key}`} className="flex items-center gap-3 px-4 py-2 pl-16 text-sm !text-slate-600 hover:bg-slate-50">
+                    <span className="flex-1">{f.name} · {pass}. Durchgang (gleiche Einstellungen, holt Rest nach)</span>
+                    <ChevronRight size={16} className="text-slate-400" aria-hidden />
+                  </Link>
+                </li>
+              );
+            }
             const auto = autoLimit(f.key, s, todayLimits, withdrawPerDay);
             const limit = auto ?? (f.max ? f.max(campaign.settings) : 0);
-            const off = f.max ? limit <= 0 : false;
+            const off = f.max ? limit <= 0 || !planned : false;
             const done = doneToday(f.key, f.action);
             const pct = limit > 0 ? Math.min(100, Math.round((done / limit) * 100)) : 0;
             const last = lastAt(f.action);
             const exhausted = f.key === "besuchen" && campaign.searchExhaustedAt;
             const status = !f.max ? null : off ? "Aus" : exhausted ? "Zielgruppe abgearbeitet" : done >= limit ? "Tagespensum erreicht" : done > 0 ? "Läuft heute" : "Heute noch nichts";
             return (
-              <li key={f.key} className="border-b border-slate-100 last:border-b-0">
+              <li key={rowKey} className="border-b border-slate-100 last:border-b-0">
                 <Link href={`/kampagnen/${campaign.id}/${f.key}`} className="flex items-center gap-3 px-4 py-3 !text-slate-800 hover:bg-slate-50">
                   <span className={`grid size-9 shrink-0 place-items-center rounded-lg ${off ? "bg-slate-100 text-slate-400" : "bg-emerald-50 text-emerald-600"}`}><f.Icon size={17} /></span>
                   <span className="min-w-0 flex-1">
@@ -146,7 +172,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
                     </span>
                   )}
                   {f.max && !off && <span className="text-xs font-semibold text-slate-600 sm:hidden">{done}/{limit}</span>}
-                  {off && <span className="text-xs text-slate-400">aus</span>}
+                  {off && <span className="text-xs text-slate-400">{planned ? "aus" : "nicht in der Reihenfolge"}</span>}
                   <ChevronRight size={18} className="text-slate-400" aria-hidden />
                 </Link>
               </li>
