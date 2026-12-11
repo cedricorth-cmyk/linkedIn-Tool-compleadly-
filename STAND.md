@@ -59,6 +59,11 @@ Ergebnis im Detail: `PRUEFUNG.md`. Behoben:
 - Ob der Besuch über `visit-profile` (notify_visit_token) bei der Person als Besuch erscheint
 - Verzögerung des Webhooks `relation.new` (v1: bis 8 Std.); zur Sicherheit gleicht das Tool alle 3 bis 6 Std. ab
 
+## Freigegebener Probelauf (11.12.2026)
+- Anlass: Der erste echte Lauf suchte neu und traf eine andere Person als der Probelauf zeigte (LinkedIn-Suche liefert wechselnde Reihenfolge).
+- Jetzt: Probelauf hält fest, wen er bearbeiten würde (runs.approval). Auf der Probelauf-Seite „Genau so echt ausführen“ (bis 30 Min. nach dem Probelauf).
+- Der echte Lauf sucht dann nicht neu, übernimmt nur die gezeigten Personen, zieht nichts zurück und überspringt alle anderen. Schutznetz: ApprovedOnlyProvider weist jede Aktion an anderen Personen ab und bricht den Lauf ab.
+
 ## Merkliste (Cedric, 11.12.2026, nicht sofort)
 - Statusbalken oben („kein Lauf geplant, Kampagne aktivieren“) passt sich nicht an, wenn eine Kampagne von Hand gestartet wird. Soll live zeigen: läuft gerade (Kampagne, Schritt), nächster Lauf, pausiert, Not-Aus.
 - Live-Ansicht wie in CompLeadly: Unipile arbeitet über API in der Cloud, ohne sichtbaren Browser, daher gibt es keinen Live-Screenshot. Vorschlag: eigene Live-Ansicht im Tool, die sich alle paar Sekunden aktualisiert: aktueller Schritt, Ziel-Profil (Name, Foto, Link), Fortschritt je Schritt (z. B. Besuche 2/3), Countdown bis zur nächsten Aktion (zufällige Pause), Warteschlange der nächsten Profile, laufendes Protokoll. Daten kommen aus runs/log_entries; Umsetzung per Server-Sent Events oder einfachem Abfragen alle 3–5 s.

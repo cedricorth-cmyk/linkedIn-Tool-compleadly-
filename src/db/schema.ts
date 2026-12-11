@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import type { Approval } from "@/engine/approved";
 import {
   pgTable, serial, text, integer, boolean, timestamp, jsonb, uniqueIndex, index, pgEnum,
 } from "drizzle-orm/pg-core";
@@ -245,6 +246,8 @@ export const runs = pgTable("runs", {
   summary: jsonb("summary").$type<RunSummary>(),
   /** Liste der Aktionen (nur Probelauf) */
   details: jsonb("details").$type<RunAction[]>(),
+  /** Probelauf: wen er bearbeiten würde. Echter Lauf "genau so": nur diese Personen. */
+  approval: jsonb("approval").$type<Approval>(),
   error: text("error"),
 }, (t) => [
   index("runs_account_idx").on(t.accountId, t.day),

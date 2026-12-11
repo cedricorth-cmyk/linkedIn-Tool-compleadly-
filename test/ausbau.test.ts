@@ -6,6 +6,7 @@ import { SimulatedProvider } from "@/engine/simulator";
 import { seededRng } from "@/engine/rng";
 import { setSetting } from "@/engine/settings";
 import { dryRun } from "@/engine/dryrun";
+import { ApprovedOnlyProvider, NotApproved } from "@/engine/approved";
 import { importCompleadlyRecords } from "@/engine/compleadly-import";
 import { parseCompleadlyFile } from "@/lib/compleadly";
 import { addLead, noSleep, resetDb, setup } from "./helpers";
@@ -156,5 +157,41 @@ describe("Version 2 und InMails", () => {
     expect(c.status).toBe("eingeladen");
     await run(account.id, campaign.id, new Date(NOW.getTime() + 3600_000));
     expect(await db.select().from(messages).where(and(eq(messages.leadId, open.id), eq(messages.kind, "inmail")))).toHaveLength(1);
+  });
+});
+
+describe("Freigegebener Probelauf", () => {
+  it("echter Lauf bearbeitet genau die Personen aus dem Probelauf, keine neuen", async () => {
+    const { account, campaign } = await setup({ settings: { ...OFF, visitFollow: { min: 3, max: 3 } }, limits: { visitsPerDay: 50 } });
+    await db.update(campaigns).set({ searchUrls: ["https://www.linkedin.com/search/results/people/?keywords=a"] }).where(eq(campaigns.id, campaign.id));
+    const [acc] = await db.select().from(schema.linkedinAccounts).where(eq(schema.linkedinAccounts.id, account.id));
+    const probe = await dryRun(acc, campaign.id, NOW);
+    const approved = probe.approval!.profiles;
+    expect(approved.length).toBe(3);
+    expect(probe.approval!.fromRunId).toBe(probe.id);
+    // Danach taucht jemand Neues auf, der im Probelauf nicht gezeigt wurde und vorn in der Warteschlange stünde
+    await addLead(account.id, campaign.id, 99, { status: "neu", createdAt: new Date("2020-01-01") });
+
+    const r = await planManualRun(account.id, campaign.id, NOW);
+    await db.update(runs).set({ approval: probe.approval }).where(eq(runs.id, r.id));
+    const [withApproval] = await db.select().from(runs).where(eq(runs.id, r.id));
+    const sim = new SimulatedProvider(account.id, () => NOW);
+    const res = await executeRun(r.id, {
+      provider: new ApprovedOnlyProvider(sim, withApproval.approval!), approval: withApproval.approval!,
+      now: () => NOW, sleep: noSleep, rng: seededRng(9), delayFactor: 0,
+    });
+    expect(res?.status).toBe("fertig");
+    const visited = await db.select().from(leads).where(and(eq(leads.accountId, account.id), eq(leads.status, "besucht")));
+    expect(visited.map((l) => l.providerId).sort()).toEqual(approved.map((p) => p.providerId).sort());
+    // Keine weiteren Suchtreffer angelegt: 3 freigegebene + der später hinzugefügte
+    expect(await n(db.select({ n: count() }).from(leads))).toBe(4);
+  });
+
+  it("Schutznetz: Aktion an nicht freigegebener Person wird abgewiesen", async () => {
+    const sim = new SimulatedProvider(1, () => NOW);
+    const p = new ApprovedOnlyProvider(sim, { fromRunId: 1, profiles: [], companies: [] });
+    await expect(p.invite("fremd")).rejects.toBeInstanceOf(NotApproved);
+    await expect(p.sendMessage("fremd", null, "x")).rejects.toBeInstanceOf(NotApproved);
+    await expect(p.search()).rejects.toBeInstanceOf(NotApproved);
   });
 });

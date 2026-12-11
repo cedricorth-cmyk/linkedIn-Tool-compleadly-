@@ -14,6 +14,7 @@ import { log } from "./log";
 import { providerFor } from "./providers";
 import { hashString, randInt, seededRng, type Rng } from "./rng";
 import { executeRun, type RunDeps } from "./run";
+import { ApprovedOnlyProvider } from "./approved";
 import { berlinDay, berlinParts, berlinTime, berlinWeekday } from "./time";
 import { killSwitch, setSetting } from "./settings";
 
@@ -127,9 +128,11 @@ async function tickAccount(account: LinkedinAccount, deps: TickDeps) {
   )).orderBy(runs.plannedAt).limit(1);
   if (!due) return;
 
+  // Freigegebener Probelauf: nur genau die gezeigten Personen, alles andere wird abgewiesen
+  const approval = due.approval ?? undefined;
   const runDeps: RunDeps = {
-    provider, now: deps.now, sleep: deps.sleep, rng: deps.rng,
-    delayFactor: provider.live ? 1 : deps.simDelayFactor,
+    provider: approval ? new ApprovedOnlyProvider(provider, approval) : provider, now: deps.now, sleep: deps.sleep, rng: deps.rng,
+    delayFactor: provider.live ? 1 : deps.simDelayFactor, approval,
   };
   const p = executeRun(due.id, runDeps)
     .catch((e) => log({ accountId: account.id, level: "fehler", action: "Fehler im Lauf", detail: (e as Error).message }))

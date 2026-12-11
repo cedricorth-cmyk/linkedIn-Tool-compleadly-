@@ -25,6 +25,7 @@ import { ProviderError, type LinkedInProvider, type Profile } from "./provider";
 import type { Rng } from "./rng";
 import { berlinDay, berlinTime, startOfBerlinDay } from "./time";
 import { killSwitch } from "./settings";
+import { NotApproved, isApproved, type Approval } from "./approved";
 
 const { leads, runs, linkedinAccounts, campaigns, messages, blocklist } = schema;
 
@@ -35,6 +36,8 @@ export type RunDeps = {
   rng: Rng;
   /** Faktor für die Pausen (1 = echte Pausen, im Simulator kleiner) */
   delayFactor: number;
+  /** Freigegebener Probelauf: nur diese Personen bearbeiten (siehe approved.ts) */
+  approval?: Approval;
 };
 
 class StopRun extends Error {}
@@ -85,7 +88,7 @@ export async function executeRun(runId: number, deps: RunDeps): Promise<RunResul
   // Von Hand gestartete Läufe gehen auch bei gestoppter Kampagne (die Kampagne bleibt gestoppt)
   if (!campaign.active && !run.manual) return finish("uebersprungen", "Kampagne gestoppt");
 
-  await log({ accountId: account.id, campaignId: campaign.id, action: "Lauf gestartet", detail: `${campaign.name}${provider.live ? "" : " (Simulation)"}` });
+  await log({ accountId: account.id, campaignId: campaign.id, action: "Lauf gestartet", detail: `${campaign.name}${provider.live ? "" : " (Simulation)"}${deps.approval ? `, nur Personen aus Probelauf #${deps.approval.fromRunId}` : ""}` });
 
   const s = campaign.settings;
   const windowEnd = berlinTime(run.day, s.window.end);
@@ -114,7 +117,7 @@ export async function executeRun(runId: number, deps: RunDeps): Promise<RunResul
     await stepLikePosts(ctx);
     await stepFollowCompany(ctx);
   } catch (e) {
-    if (e instanceof StopRun) return finish("abgebrochen", e.message);
+    if (e instanceof StopRun || e instanceof NotApproved) return finish("abgebrochen", e.message);
     const msg = (e as Error).message;
     await log({ accountId: account.id, campaignId: campaign.id, level: "fehler", action: "Fehler im Lauf", detail: msg });
     return finish("abgebrochen", msg);
@@ -242,6 +245,7 @@ async function stepVisitors(ctx: Ctx) {
   }
   let done = 0;
   for (const v of viewers) {
+    if (!isApproved(ctx.deps.approval, v)) continue;
     if (done >= max || ctx.budget.invites <= 0) break;
     if (hiddenName(v)) continue;
     const { lead } = await upsertLead(ctx, v, "profilbesucher");
@@ -304,6 +308,7 @@ async function stepVisitAndFollow(ctx: Ctx) {
 
   let done = 0;
   for (const lead of candidates) {
+    if (!isApproved(ctx.deps.approval, lead)) continue;
     if (done >= n) break;
     if (await isBlocked(ctx.account.id, lead)) {
       await db.update(leads).set({ status: "gesperrt" }).where(eq(leads.id, lead.id));
@@ -358,6 +363,21 @@ async function fillFromSearch(ctx: Ctx, needed: number) {
   const c = ctx.campaign;
   const urls = expandSearchUrls(c.searchUrls);
   if (urls.length === 0) return;
+  const a = ctx.deps.approval;
+  if (a) {
+    // Nicht neu suchen (die Reihenfolge wechselt), sondern genau die Personen aus dem Probelauf übernehmen
+    for (const p of a.profiles.filter((x) => x.source !== "profilbesucher")) {
+      if (await isBlocked(ctx.account.id, p)) continue;
+      await upsertLead(ctx, { ...p, companyProviderId: p.companyProviderId ?? null }, "zielgruppe");
+    }
+    if (a.search) {
+      // jsonb liefert das Datum als Text zurück
+      const st = { ...a.search, searchExhaustedAt: a.search.searchExhaustedAt ? new Date(a.search.searchExhaustedAt) : null };
+      Object.assign(c, st);
+      await db.update(campaigns).set(st).where(eq(campaigns.id, c.id));
+    }
+    return;
+  }
   for (let page = 0; page < 3; page++) {
     const open = await db.select({ id: leads.id }).from(leads)
       .where(and(eq(leads.campaignId, c.id), eq(leads.status, "neu"), isNull(leads.skipReason))).limit(needed);
@@ -399,6 +419,7 @@ async function stepInvite(ctx: Ctx) {
   )).orderBy(asc(leads.visitedAt)).limit(n * 2);
   let done = 0;
   for (const lead of candidates) {
+    if (!isApproved(ctx.deps.approval, lead)) continue;
     if (done >= n || ctx.budget.invites <= 0) break;
     if (await isBlocked(ctx.account.id, lead)) {
       await db.update(leads).set({ status: "gesperrt" }).where(eq(leads.id, lead.id));
@@ -427,6 +448,7 @@ async function stepInMail(ctx: Ctx) {
   )).orderBy(asc(leads.visitedAt)).limit(n * 2);
   let done = 0;
   for (const c of candidates) {
+    if (!isApproved(ctx.deps.approval, c)) continue;
     if (done >= n || ctx.budget.messages <= 0) break;
     const lead = await stillEligible(ctx, c.id, "besucht");
     if (!lead) continue;
@@ -461,6 +483,8 @@ async function stepInMail(ctx: Ctx) {
 
 /* ---------- 4. Zurückziehen ---------- */
 async function stepWithdraw(ctx: Ctx) {
+  // Im freigegebenen Lauf wird nichts zurückgezogen (war nicht Teil der gezeigten Liste)
+  if (ctx.deps.approval) return;
   const s = ctx.campaign.settings.withdraw;
   const perDay = ctx.account.limits.withdrawPerDay ?? DEFAULT_WITHDRAW_PER_DAY;
   const left = Math.min(s.max, perDay - await countKindSince(ctx.account.id, "rueckzug", startOfBerlinDay(ctx.deps.now())));
@@ -545,6 +569,7 @@ async function stepMessage1(ctx: Ctx) {
   )).orderBy(asc(leads.connectedAt)).limit(n * 2);
   let done = 0;
   for (const c of candidates) {
+    if (!isApproved(ctx.deps.approval, c)) continue;
     if (done >= n || ctx.budget.messages <= 0) break;
     const fresh = await stillEligible(ctx, c.id, "vernetzt");
     const lead = fresh ? await ensureProviderId(ctx, fresh) : null;
@@ -577,6 +602,7 @@ async function stepMessage2(ctx: Ctx) {
   )).orderBy(asc(leads.message1At)).limit(n * 2);
   let done = 0;
   for (const c of candidates) {
+    if (!isApproved(ctx.deps.approval, c)) continue;
     if (done >= n || ctx.budget.messages <= 0) break;
     const fresh = await stillEligible(ctx, c.id, "nachricht1");
     const lead = fresh ? await ensureProviderId(ctx, fresh) : null;
@@ -609,6 +635,7 @@ async function stepLikePosts(ctx: Ctx) {
   )).orderBy(desc(leads.connectedAt)).limit(n * 2);
   let done = 0;
   for (const lead of candidates) {
+    if (!isApproved(ctx.deps.approval, lead)) continue;
     if (done >= n) break;
     if (await isBlocked(ctx.account.id, lead)) continue;
     await checkpoint(ctx);
@@ -640,6 +667,7 @@ async function stepFollowCompany(ctx: Ctx) {
   )).orderBy(asc(leads.visitedAt)).limit(n * 3);
   let done = 0;
   for (const lead of candidates) {
+    if (!isApproved(ctx.deps.approval, lead) || (ctx.deps.approval && !ctx.deps.approval.companies.includes(lead.companyProviderId!))) continue;
     if (done >= n) break;
     // Jede Firma nur einmal je Konto
     const [already] = await db.select({ id: leads.id }).from(leads).where(and(

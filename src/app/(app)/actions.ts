@@ -19,6 +19,7 @@ import { normalizeProfileUrl, publicIdFromUrl } from "@/engine/profile";
 import { isBlocked, planManualRun } from "@/engine/run";
 import { guessGender } from "@/engine/gender";
 import { dryRun } from "@/engine/dryrun";
+import { PROBE_MAX_AGE_MIN } from "@/engine/approved";
 import { setSetting } from "@/engine/settings";
 import { createMcpToken, revokeMcpToken } from "@/mcp/tokens";
 
@@ -249,6 +250,24 @@ export async function dryRunCampaign(campaignId: number) {
   const account = await ownAccount(user.id, campaign.accountId);
   const run = await dryRun(account, campaignId);
   redirect(`/laeufe/${run.id}`);
+}
+
+/** Probelauf "genau so" ausführen: echter Lauf, der nur die im Probelauf gezeigten Personen bearbeitet */
+export async function runApprovedProbe(probeId: number) {
+  const user = await requireUser();
+  const [probe] = await db.select().from(runs).where(and(eq(runs.id, probeId), eq(runs.status, "probelauf")));
+  if (!probe?.approval) return;
+  const account = await ownAccount(user.id, probe.accountId);
+  if (account.paused || !probe.approval.profiles.length) return;
+  // Nur frische Probeläufe: danach kann sich zu viel geändert haben
+  if (Date.now() - probe.plannedAt.getTime() > PROBE_MAX_AGE_MIN * 60_000) redirect(`/laeufe/${probe.id}`);
+  const open = await db.select({ id: runs.id }).from(runs)
+    .where(and(eq(runs.accountId, account.id), inArray(runs.status, ["laeuft", "geplant"]), eq(runs.manual, true)));
+  if (open.length) redirect("/laeufe");
+  const r = await planManualRun(account.id, probe.campaignId);
+  await db.update(runs).set({ approval: probe.approval }).where(eq(runs.id, r.id));
+  await addLog({ accountId: account.id, campaignId: probe.campaignId, action: "Lauf von Hand gestartet", detail: `Genau wie Probelauf #${probe.id} (${probe.approval.profiles.length} Personen)` });
+  redirect("/laeufe");
 }
 
 /* ---------- Konto-Einstellungen ---------- */
