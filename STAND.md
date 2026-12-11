@@ -1,13 +1,13 @@
 # Aktueller Stand
 
-_Zuletzt aktualisiert: 10.12.2026_
+_Zuletzt aktualisiert: 11.12.2026_
 
 ## Etappen
 
 1. **Klickbare Version mit Testdaten**: fertig
 2. **Ablaufsteuerung für beliebige Konten**: fertig, läuft gegen das simulierte LinkedIn
 3. **Ausbau bis „bereit für Server und Unipile“**: fertig (siehe unten)
-4. Server buchen und Unipile-Test nur mit Cedrics Konto: vorbereitet, Anleitung in `START-HEUTE.md`, Buchung durch Cedric
+4. Server buchen und Unipile-Test nur mit Cedrics Konto: vorbereitet, Anleitung in `START-HEUTE.md`, Buchung durch Cedric. Stand 11.12.: Hetzner-Konto angelegt, wartet auf Verifizierung; Domain liegt bei Wix; Unipile-Registrierung vorbereitet; `deploy/cloud-init.yml` richtet den Server beim ersten Start ein
 5. Weitere Konten: offen
 
 Auf Wunsch vorerst **nicht** enthalten: HubSpot-Übergabe und Montagsmeldung.

@@ -1,0 +1,24 @@
+#cloud-config
+# In Hetzner beim Server-Anlegen unter "Cloud config" einfügen.
+# Richtet den Server beim ersten Start ein: Updates, Docker, Firewall, Schutz vor Passwort-Raten.
+# Enthält keine Geheimnisse. Die .env legst du danach selbst auf dem Server an (DEPLOY.md, Schritt 4).
+package_update: true
+package_upgrade: true
+packages:
+  - git
+  - ufw
+  - fail2ban
+  - unattended-upgrades
+runcmd:
+  - curl -fsSL https://get.docker.com | sh
+  - ufw allow OpenSSH
+  - ufw allow 80
+  - ufw allow 443
+  - ufw --force enable
+  - systemctl enable --now fail2ban
+  - mkdir -p /opt/linkedin
+  - timedatectl set-timezone Europe/Berlin
+  # Schlüssel für GitHub (nur lesen) erzeugen; den öffentlichen Teil als Deploy Key im Repo eintragen
+  - ssh-keygen -t ed25519 -N "" -C "linkedin-tool-server" -f /root/.ssh/github_deploy
+  - printf 'Host github.com\n  IdentityFile /root/.ssh/github_deploy\n  StrictHostKeyChecking accept-new\n' >> /root/.ssh/config
+final_message: "Server bereit. Deploy Key: cat /root/.ssh/github_deploy.pub"
