@@ -1,6 +1,8 @@
 "use server";
 
 import { parseWords } from "@/engine/filters";
+import { AUTO_FNS } from "@/lib/auto-limits";
+import type { AutoFn } from "@/db/schema";
 import { saveWeeklyPrefs } from "@/engine/weekly";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -78,9 +80,9 @@ export async function resumeAccount(accountId: number) {
 /* ---------- Kampagnen ---------- */
 
 /** Aktivieren nur mit eigenen Texten für die eingeschalteten Nachrichten-Schritte */
-function campaignTextsMissing(c: { message1: string; message2: string; settings: { message1: { max: number }; message2: { max: number }; inmail?: { max: number } }; inmailText: string }): string | null {
-  if (c.settings.message1.max > 0 && !c.message1.trim()) return "Nachricht 1";
-  if (c.settings.message2.max > 0 && !c.message2.trim()) return "Nachricht 2";
+function campaignTextsMissing(c: { message1: string; message2: string; settings: { message1: { max: number }; message2: { max: number }; inmail?: { max: number }; auto?: Partial<Record<AutoFn, boolean>> }; inmailText: string }): string | null {
+  if ((c.settings.message1.max > 0 || c.settings.auto?.nachricht1) && !c.message1.trim()) return "Nachricht 1";
+  if ((c.settings.message2.max > 0 || c.settings.auto?.nachricht2) && !c.message2.trim()) return "Nachricht 2";
   if ((c.settings.inmail?.max ?? 0) > 0 && !c.inmailText.trim()) return "die InMail";
   return null;
 }
@@ -183,6 +185,10 @@ export async function saveCampaign(campaignId: number, _prev: FormState, formDat
     }
   }
   const searchChanged = urls.join("\n") !== campaign.searchUrls.join("\n");
+  // Tageslimit automatisch oder von Hand (je Funktionsseite)
+  const autoSettings = { ...campaign.settings.auto };
+  const fnKey = String(formData.get("_fn") ?? "");
+  if (sent.has("autoMode") && (AUTO_FNS as string[]).includes(fnKey)) autoSettings[fnKey as AutoFn] = formData.get("autoMode") === "auto";
   await db.update(campaigns).set({
     name: v.name,
     audienceId,
@@ -193,6 +199,7 @@ export async function saveCampaign(campaignId: number, _prev: FormState, formDat
     message1: v.message1,
     message2: v.message2,
     settings: {
+      auto: autoSettings,
       visitorInvites: { max: v.visitorInvitesMax },
       visitFollow: { min: v.visitFollowMin, max: v.visitFollowMax },
       invites: { min: v.invitesMin, max: v.invitesMax },

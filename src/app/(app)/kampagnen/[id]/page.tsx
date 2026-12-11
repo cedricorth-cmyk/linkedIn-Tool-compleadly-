@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { autoLimit } from "@/lib/auto-limits";
+import { DEFAULT_WITHDRAW_PER_DAY, todaysLimits } from "@/engine/limits";
 import Link from "next/link";
 import { and, asc, count, desc, eq, gte, inArray, max } from "drizzle-orm";
 import { CalendarClock, Eye, FlaskConical, Gauge, History, ListChecks, Mail, MailPlus, Play, Power, Send, ThumbsUp, Building2, UserPlus, Undo2, Zap } from "lucide-react";
@@ -43,14 +45,18 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   const lastAt = (action?: string) => lastByAction.find((x) => x.action === action)?.at ?? null;
   const t = (a: string) => todayByAction.find((x) => x.action === a)?.n ?? 0;
   const s = campaign.settings;
+  const todayLimits = todaysLimits(account.limits, account.rampStartedAt, new Date());
+  const withdrawPerDay = account.limits.withdrawPerDay ?? DEFAULT_WITHDRAW_PER_DAY;
+  /** Tageslimit je Funktion: automatisch aus dem Konto oder von Hand */
+  const limitOf = (key: string, manual: number) => autoLimit(key, s, todayLimits, withdrawPerDay) ?? manual;
   const steps = [
     { a: "profilbesucher", name: "Profilbesucher einladen", Icon: UserPlus, max: s.visitorInvites.max, done: 0 },
-    { a: "besuchen", name: "Besuchen & Folgen", Icon: Eye, max: s.visitFollow.max, done: t("Profil besucht") },
+    { a: "besuchen", name: "Besuchen & Folgen", Icon: Eye, max: limitOf("besuchen", s.visitFollow.max), done: t("Profil besucht") },
     { a: "inmail", name: "InMail an offene Profile", Icon: MailPlus, max: s.inmail?.max ?? 0, done: t("InMail gesendet") },
-    { a: "einladen", name: "Vernetzen", Icon: UserPlus, max: s.invites.max + s.visitorInvites.max, done: t("Einladung gesendet") },
-    { a: "zurueckziehen", name: "Einladungen zurückziehen", Icon: Undo2, max: s.withdraw.max, done: t("Einladung zurückgezogen") },
-    { a: "nachricht1", name: "Nachricht 1", Icon: Send, max: s.message1.max, done: t("Nachricht 1 gesendet") },
-    { a: "nachricht2", name: "Nachricht 2", Icon: Mail, max: s.message2.max, done: t("Nachricht 2 gesendet") },
+    { a: "einladen", name: "Vernetzen", Icon: UserPlus, max: limitOf("einladen", s.invites.max) + s.visitorInvites.max, done: t("Einladung gesendet") },
+    { a: "zurueckziehen", name: "Einladungen zurückziehen", Icon: Undo2, max: limitOf("zurueckziehen", s.withdraw.max), done: t("Einladung zurückgezogen") },
+    { a: "nachricht1", name: "Nachricht 1", Icon: Send, max: limitOf("nachricht1", s.message1.max), done: t("Nachricht 1 gesendet") },
+    { a: "nachricht2", name: "Nachricht 2", Icon: Mail, max: limitOf("nachricht2", s.message2.max), done: t("Nachricht 2 gesendet") },
     { a: "liken", name: "Beiträge liken", Icon: ThumbsUp, max: s.likePosts?.max ?? 0, done: t("Beitrag geliked") },
     { a: "firmen", name: "Unternehmensseiten folgen", Icon: Building2, max: s.followCompany?.max ?? 0, done: t("Unternehmensseite gefolgt") },
   ].filter((x, i) => i !== 0);
@@ -109,7 +115,8 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         <h2 className="border-b border-slate-100 px-4 py-3 font-semibold">Funktionen</h2>
         <ul>
           {CAMPAIGN_FUNCTIONS.map((f) => {
-            const limit = f.max ? f.max(campaign.settings) : 0;
+            const auto = autoLimit(f.key, s, todayLimits, withdrawPerDay);
+            const limit = auto ?? (f.max ? f.max(campaign.settings) : 0);
             const off = f.max ? limit <= 0 : false;
             const done = doneToday(f.key, f.action);
             const pct = limit > 0 ? Math.min(100, Math.round((done / limit) * 100)) : 0;
@@ -133,9 +140,9 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
                     <span className="hidden w-48 shrink-0 sm:block">
                       <span className="flex items-center gap-2">
                         <span className="h-1.5 flex-1 rounded-full bg-slate-100"><span className={`block h-1.5 rounded-full ${pct >= 100 ? "bg-emerald-500" : "bg-brand"}`} style={{ width: `${pct}%` }} /></span>
-                        <span className="w-9 text-right text-xs font-semibold text-slate-600">{pct} %</span>
+                        <span className="w-10 whitespace-nowrap text-right text-xs font-semibold text-slate-600">{pct} %</span>
                       </span>
-                      <span className="block text-[11px] text-slate-500">heute {done} {f.unit} · Limit {limit}</span>
+                      <span className="block text-[11px] text-slate-500">heute {done} {f.unit} · Limit {limit}{auto != null && " (auto)"}</span>
                     </span>
                   )}
                   {f.max && !off && <span className="text-xs font-semibold text-slate-600 sm:hidden">{done}/{limit}</span>}

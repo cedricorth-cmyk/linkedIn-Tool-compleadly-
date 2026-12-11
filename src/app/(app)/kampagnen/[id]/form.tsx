@@ -86,12 +86,12 @@ function WithdrawHint({ days, now }: { days: number; now: number }) {
 const FIELDS: Record<string, string[]> = {
   allgemein: ["name", "weekdays", "windowStart", "windowEnd", "skipWithoutPhoto"],
   profilbesucher: ["visitorInvitesMax"],
-  besuchen: ["audienceId", "visitFollowMin", "visitFollowMax", "advFollow", "advSkipNonPremium", "advMinConnections", "advMinFollowers", "advRequireWords", "advExcludeWords", "advOnExhausted", "advGender"],
+  besuchen: ["audienceId", "visitFollowMin", "visitFollowMax", "advFollow", "advSkipNonPremium", "advMinConnections", "advMinFollowers", "advRequireWords", "advExcludeWords", "advOnExhausted", "advGender", "autoMode"],
   inmail: ["inmailMax", "inmailSubject", "inmailText"],
-  einladen: ["invitesMin", "invitesMax", "advInviteSkipOpen", "advInviteNote"],
-  zurueckziehen: ["withdrawMax", "withdrawOlderThanDays", "advWithdrawOnlyOwn"],
-  nachricht1: ["message1Max", "message1MaxAge", "message1", "advMessageExcludeWords"],
-  nachricht2: ["message2Max", "message2MinDays", "message2", "advMessageExcludeWords"],
+  einladen: ["invitesMin", "invitesMax", "advInviteSkipOpen", "advInviteNote", "autoMode"],
+  zurueckziehen: ["withdrawMax", "withdrawOlderThanDays", "advWithdrawOnlyOwn", "autoMode"],
+  nachricht1: ["message1Max", "message1MaxAge", "message1", "advMessageExcludeWords", "autoMode"],
+  nachricht2: ["message2Max", "message2MinDays", "message2", "advMessageExcludeWords", "autoMode"],
   liken: ["likePostsMax"],
   firmen: ["followCompanyMax"],
 };
@@ -99,8 +99,8 @@ const FIELDS: Record<string, string[]> = {
 const Hint = ({ children }: { children: React.ReactNode }) => <p className="text-sm text-slate-500">{children}</p>;
 
 /** Einstellungen einer einzelnen Funktion (eigene Seite je Funktion) */
-export function FunctionForm({ campaign, senderName, fn, audiences = [] }: {
-  campaign: Campaign; senderName: string; fn: string; audiences?: { id: number; name: string; links: number }[];
+export function FunctionForm({ campaign, senderName, fn, audiences = [], autoToday = null }: {
+  campaign: Campaign; senderName: string; fn: string; audiences?: { id: number; name: string; links: number }[]; autoToday?: number | null;
 }) {
   const [state, action, pending] = useActionState(saveCampaign.bind(null, campaign.id), undefined);
   const [text, setText] = useState(fn === "nachricht1" ? campaign.message1 : fn === "nachricht2" ? campaign.message2 : campaign.inmailText);
@@ -118,6 +118,24 @@ export function FunctionForm({ campaign, senderName, fn, audiences = [] }: {
   const [now] = useState(() => Date.now());
   const hasAdv = ADV_FNS.includes(fn);
   const advCount = activeAdvanced(fn, a);
+  const [auto, setAuto] = useState(!!s.auto?.[fn as keyof NonNullable<typeof s.auto>]);
+  /** Tageslimit wie in CompLeadly: „Automatisch“ (aus den Konto-Limits) oder „Von Hand“ */
+  const limitMode = (manual: React.ReactNode, explain: string) => (
+    <div className="space-y-3">
+      <input type="hidden" name="_fn" value={fn} />
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Tageslimit">
+        {([[true, "Automatisch"], [false, "Von Hand"]] as const).map(([v, l]) => (
+          <label key={l} className={`cursor-pointer rounded-lg border px-3 py-1.5 text-sm ${auto === v ? "border-brand bg-brand-soft font-medium text-brand" : "border-slate-200 text-slate-600"}`}>
+            <input type="radio" name="autoMode" value={v ? "auto" : "manuell"} checked={auto === v} onChange={() => setAuto(v)} className="sr-only" />{l}
+          </label>
+        ))}
+      </div>
+      {auto
+        ? <Hint>{explain}{autoToday != null && <> Heute: <b>{autoToday}</b>.</>} Steigt mit den Konto-Limits (Einstellungen › Limits) und hält immer deren Sicherheitsgrenzen ein.</Hint>
+        : null}
+      <div className={auto ? "hidden" : ""}>{manual}</div>
+    </div>
+  );
 
   const textEditor = (
     <div className="space-y-3">
@@ -222,11 +240,14 @@ export function FunctionForm({ campaign, senderName, fn, audiences = [] }: {
             </Hint>
           </section>
           <section className="basis card space-y-4">
-            <h2 className="font-semibold">Menge</h2>
-            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-              <Num name="visitFollowMin" label="Profile je Lauf, von" value={s.visitFollow.min} />
-              <Num name="visitFollowMax" label="bis" value={s.visitFollow.max} />
-            </div>
+            <h2 className="font-semibold">Tageslimit</h2>
+            {limitMode(
+              <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+                <Num name="visitFollowMin" label="Profile je Lauf, von" value={s.visitFollow.min} />
+                <Num name="visitFollowMax" label="bis" value={s.visitFollow.max} />
+              </div>,
+              "So viele Besuche, wie „Vernetzen“ heute einladen kann, plus 5 Puffer für übersprungene Profile.",
+            )}
             <Hint>Bereits Eingeladene, Vernetzte und Personen auf der Sperrliste werden übersprungen.</Hint>
             <Check name="advFollow" label="Besuchten Profilen auch folgen" checked={a.follow !== false} />
           </section>
@@ -281,10 +302,13 @@ export function FunctionForm({ campaign, senderName, fn, audiences = [] }: {
         <>
         <section className="basis card space-y-4">
           <Hint>Einladung ohne Notiz an Personen, die „Besuchen und Folgen“ besucht hat, frühestens 2 Std. nach dem Besuch. Die Zielgruppe stellst du dort ein.</Hint>
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <Num name="invitesMin" label="Einladungen je Lauf, von" value={s.invites.min} />
-            <Num name="invitesMax" label="bis" value={s.invites.max} />
-          </div>
+          {limitMode(
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+              <Num name="invitesMin" label="Einladungen je Lauf, von" value={s.invites.min} />
+              <Num name="invitesMax" label="bis" value={s.invites.max} />
+            </div>,
+            "So viele Einladungen, wie das Konto heute verschicken darf (Tages- und Wochenlimit).",
+          )}
         </section>
           <Advanced>
             <Check name="advInviteSkipOpen" label="Offene Profile nicht einladen" checked={!!a.inviteSkipOpenProfiles}
@@ -301,8 +325,11 @@ export function FunctionForm({ campaign, senderName, fn, audiences = [] }: {
       {fn === "zurueckziehen" && (
         <>
         <section className="basis card space-y-4">
+          {limitMode(
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4"><Num name="withdrawMax" label="Je Lauf, max." value={s.withdraw.max} /></div>,
+            "So viele, wie das Konto am Tag zurückziehen darf.",
+          )}
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <Num name="withdrawMax" label="Je Lauf, max." value={s.withdraw.max} />
             <div>
               <label className="label" htmlFor="withdrawOlderThanDays">Einladung älter als (Tage)</label>
               <input className="input" id="withdrawOlderThanDays" name="withdrawOlderThanDays" type="number" min={0} value={withdrawDays}
@@ -323,8 +350,11 @@ export function FunctionForm({ campaign, senderName, fn, audiences = [] }: {
         <>
         <section className="basis card space-y-4">
           <Hint>Geht an neue Kontakte ohne bisherigen Nachrichtenverlauf. Jede Nachricht je Person nur einmal.</Hint>
+          {limitMode(
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4"><Num name="message1Max" label="Nachrichten je Lauf, max." value={s.message1.max} /></div>,
+            "So viele, wie das Nachrichtenlimit des Kontos heute zulässt (geteilt mit Nachricht 2).",
+          )}
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <Num name="message1Max" label="Nachrichten je Lauf, max." value={s.message1.max} />
             <Num name="message1MaxAge" label="Vernetzung höchstens (Tage) alt" value={s.message1.maxConnectionAgeDays} />
           </div>
           {textEditor}
@@ -340,8 +370,11 @@ export function FunctionForm({ campaign, senderName, fn, audiences = [] }: {
         <>
         <section className="basis card space-y-4">
           <Hint>Nur wenn auf Nachricht 1 keine Antwort kam. Bei jeder Antwort stoppt alles für diese Person.</Hint>
+          {limitMode(
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4"><Num name="message2Max" label="Nachrichten je Lauf, max." value={s.message2.max} /></div>,
+            "So viele, wie das Nachrichtenlimit des Kontos heute zulässt (geteilt mit Nachricht 1).",
+          )}
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <Num name="message2Max" label="Nachrichten je Lauf, max." value={s.message2.max} />
             <Num name="message2MinDays" label="Frühestens (Tage) nach Nachricht 1" value={s.message2.minDaysAfterMessage1} />
           </div>
           {textEditor}
@@ -371,7 +404,7 @@ export function FunctionForm({ campaign, senderName, fn, audiences = [] }: {
         </section>
       )}
 
-      {fn !== "allgemein" && <p className="text-xs text-slate-500">0 schaltet die Funktion aus. Die Tageslimits des Kontos gelten zusätzlich und haben Vorrang.</p>}
+      {fn !== "allgemein" && <p className="text-xs text-slate-500">Von Hand: 0 schaltet die Funktion aus. Die Tageslimits des Kontos gelten zusätzlich und haben Vorrang.</p>}
       <div className="sticky bottom-0 z-10 flex items-center gap-3 bg-white/90 py-3 backdrop-blur">
         <button className="btn-primary" disabled={pending}>{pending ? "Speichern …" : "Speichern"}</button>
         {state?.ok && <span className="text-sm text-emerald-700">{state.ok}</span>}

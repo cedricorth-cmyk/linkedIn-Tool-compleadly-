@@ -107,3 +107,25 @@ describe("Erweiterte Einstellungen im Lauf", () => {
     expect(c.active).toBe(true);
   });
 });
+
+describe("Automatisches Tageslimit", () => {
+  it("rechnet Besuche aus dem Einladungsziel", async () => {
+    const { autoVisitCount, autoLimit } = await import("@/lib/auto-limits");
+    expect(autoVisitCount(40, 6)).toBe(11);
+    expect(autoVisitCount(8, 6)).toBe(8);
+    expect(autoVisitCount(20, 0)).toBe(20);
+    const s = { invites: { min: 1, max: 3 }, auto: { besuchen: true } } as never;
+    expect(autoLimit("besuchen", s, { invites: 10, visits: 30, messages: 5 }, 25)).toBe(8);
+    expect(autoLimit("einladen", s, { invites: 10, visits: 30, messages: 5 }, 25)).toBeNull();
+  });
+
+  it("nutzt im Lauf das Konto-Limit statt der Kampagnenwerte", async () => {
+    const { account, campaign } = await setup({ limits: { visitsPerDay: 4 }, settings: { ...OFF, skipWithoutPhoto: false, auto: { besuchen: true } } });
+    await db.update(campaigns).set({ searchUrls: [] }).where(eq(campaigns.id, campaign.id));
+    for (const i of [1, 2, 3, 4, 5, 6]) await addLead(account.id, campaign.id, i, {});
+    await run(account.id, campaign.id);
+    const rows = await db.select().from(leads);
+    // Kampagne steht auf 0 Besuche, automatisch gilt das Konto-Limit (4)
+    expect(rows.filter((r) => r.visitedAt).length).toBe(4);
+  });
+});
