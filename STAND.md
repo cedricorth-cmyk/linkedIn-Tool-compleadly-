@@ -7,7 +7,7 @@ _Zuletzt aktualisiert: 10.12.2026_
 1. **Klickbare Version mit Testdaten**: fertig
 2. **Ablaufsteuerung für beliebige Konten**: fertig, läuft gegen das simulierte LinkedIn
 3. **Ausbau bis „bereit für Server und Unipile“**: fertig (siehe unten)
-4. Server buchen und Unipile-Test nur mit Cedrics Konto: offen, braucht Okay
+4. Server buchen und Unipile-Test nur mit Cedrics Konto: vorbereitet, Anleitung in `START-HEUTE.md`, Buchung durch Cedric
 5. Weitere Konten: offen
 
 Auf Wunsch vorerst **nicht** enthalten: HubSpot-Übergabe und Montagsmeldung.

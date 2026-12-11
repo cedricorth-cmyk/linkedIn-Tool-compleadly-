@@ -1,5 +1,7 @@
 # Auf den Server bringen (Schritt für Schritt)
 
+Reihenfolge und Testplan für heute: siehe `START-HEUTE.md`.
+
 Erst ausführen, wenn Server **und** Kosten freigegeben sind. Bis dahin läuft alles lokal im Simulationsmodus.
 
 ## 1. Server
