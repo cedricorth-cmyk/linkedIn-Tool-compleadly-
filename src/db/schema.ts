@@ -24,6 +24,8 @@ export type AccountLimits = {
   visitsPerDay: number;
   /** Tageslimit Nachrichten */
   messagesPerDay: number;
+  /** Einladungen in den letzten 7 Tagen (rollierend). LinkedIn begrenzt pro Woche, ohne Angabe gilt 100. */
+  invitesPerWeek?: number;
   /** Um wie viel die Limits pro Woche steigen dürfen */
   rampPerWeek: number;
   /** Zufällige Pause zwischen zwei Aktionen, in Sekunden */

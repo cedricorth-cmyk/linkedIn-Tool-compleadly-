@@ -31,7 +31,7 @@ export type ProviderEvent =
   | { type: "relation"; providerId: string; publicId: string | null; at: Date }
   | { type: "account_status"; status: string };
 
-export type ProviderErrorCode = "restricted" | "credentials" | "rate_limit" | "not_supported" | "not_found" | "already_done" | "other";
+export type ProviderErrorCode = "restricted" | "credentials" | "rate_limit" | "invite_limit" | "not_supported" | "not_found" | "already_done" | "other";
 
 export class ProviderError extends Error {
   constructor(public code: ProviderErrorCode, message: string, public retryAfterSec?: number) {

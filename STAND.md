@@ -40,6 +40,9 @@ Ergebnis im Detail: `PRUEFUNG.md`. Behoben:
 - Nach einer Auto-Pause starten die Limits wieder bei den Startwerten
 - Anrede mit Titel: „Herr Dr. Müller“, Geschlecht auch bei „Dr. Hans“ erkannt
 - Texthinweise in der Kampagne: über 300 Zeichen, Links, Preise
+- Wochenlimit für Einladungen je Konto (Standard 100 in rollierenden 7 Tagen), einstellbar
+- LinkedIn-Meldung „cannot_resend_yet“ stoppt die Einladungen für den Rest des Laufs (wurde vorher als „schon eingeladen“ übergangen)
+- Zeitplaner bearbeitet Konten parallel, Kapazität gemessen (`KAPAZITAET.md`)
 
 ## Beim Unipile-Test zu prüfen
 

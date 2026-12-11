@@ -3,6 +3,7 @@ import type { AccountLimits, CampaignSettings } from "@/db/schema";
 /** Start deutlich unter den heutigen CompLeadly-Werten, dann langsam steigern. */
 export const DEFAULT_ACCOUNT_LIMITS: AccountLimits = {
   invitesPerDay: 6,
+  invitesPerWeek: 100,
   visitsPerDay: 10,
   messagesPerDay: 10,
   rampPerWeek: 2,

@@ -48,3 +48,50 @@ describe("Mehrere Konten und Webhooks", () => {
     expect((await db.select().from(schema.logEntries)).length).toBe(logsBefore);
   });
 });
+
+describe("Wochenlimit für Einladungen", () => {
+  it("deckelt das Tagesbudget mit den Einladungen der letzten 7 Tage", async () => {
+    const { capByWeek } = await import("@/engine/limits");
+    expect(capByWeek(10, 100, 95)).toBe(5);
+    expect(capByWeek(10, undefined, 100)).toBe(0);
+    expect(capByWeek(3, 100, 0)).toBe(3);
+  });
+
+  it("lädt niemanden mehr ein, wenn das Wochenlimit erreicht ist", async () => {
+    const { executeRun, planManualRun } = await import("@/engine/run");
+    const { SimulatedProvider } = await import("@/engine/simulator");
+    const { log } = await import("@/engine/log");
+    const now = new Date("2026-12-10T10:00:00Z");
+    const { account, campaign } = await setup({ limits: { invitesPerWeek: 4 } });
+    for (let i = 0; i < 4; i++) {
+      await log({ accountId: account.id, action: "Einladung gesendet", kind: "einladung", at: new Date(now.getTime() - (i + 2) * 86400_000) });
+    }
+    const r = await planManualRun(account.id, campaign.id, now);
+    const res = await executeRun(r.id, { provider: new SimulatedProvider(account.id, () => now), now: () => now, sleep: async () => {}, rng: seededRng(3), delayFactor: 0 });
+    expect(res?.summary.eingeladen).toBe(0);
+    expect(res?.summary.profilbesucherEingeladen).toBe(0);
+  });
+});
+
+describe("Einladungslimit von LinkedIn", () => {
+  it("hört nach der ersten Limit-Meldung mit Einladungen auf, ohne das Konto zu pausieren", async () => {
+    const { executeRun, planManualRun } = await import("@/engine/run");
+    const { SimulatedProvider } = await import("@/engine/simulator");
+    const { ProviderError } = await import("@/engine/provider");
+    const now = new Date("2026-12-10T10:00:00Z");
+    const { account, campaign } = await setup();
+    let calls = 0;
+    class LimitProvider extends SimulatedProvider {
+      async invite(): Promise<{ invitationId: string }> {
+        calls++;
+        throw new ProviderError("invite_limit", "Unipile 422: errors/cannot_resend_yet");
+      }
+    }
+    const r = await planManualRun(account.id, campaign.id, now);
+    const res = await executeRun(r.id, { provider: new LimitProvider(account.id, () => now), now: () => now, sleep: async () => {}, rng: seededRng(3), delayFactor: 0 });
+    expect(calls).toBe(1);
+    expect(res?.status).toBe("fertig");
+    const [fresh] = await db.select().from(schema.linkedinAccounts).where(eq(schema.linkedinAccounts.id, account.id));
+    expect(fresh.paused).toBe(false);
+  });
+});

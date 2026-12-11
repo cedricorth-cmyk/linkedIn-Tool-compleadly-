@@ -17,7 +17,7 @@ import type { Campaign, Lead, LinkedinAccount } from "@/db/schema";
 import { renderMessage } from "@/lib/salutation";
 import { autoPause, handleIncomingMessage, syncRelations } from "./events";
 import { guessGender } from "./gender";
-import { delaySeconds, pickCount, remainingBudget, type DailyBudget } from "./limits";
+import { capByWeek, delaySeconds, pickCount, remainingBudget, type DailyBudget } from "./limits";
 import { countKindSince, log, usedSince } from "./log";
 import { profileUrlFor } from "./profile";
 import { ProviderError, type LinkedInProvider, type Profile } from "./provider";
@@ -93,6 +93,9 @@ export async function executeRun(runId: number, deps: RunDeps): Promise<RunResul
     messages: s.message1.max + s.message2.max + (s.inmail?.max ?? 0),
   };
   const budget = remainingBudget(account.limits, account.rampStartedAt, now(), caps, await usedSince(account.id, startOfBerlinDay(now())));
+  // Wochenlimit für Einladungen (rollierende 7 Tage, wie LinkedIn zählt)
+  const usedWeek = await usedSince(account.id, new Date(now().getTime() - 7 * 86400_000));
+  budget.invites = capByWeek(budget.invites, account.limits.invitesPerWeek, usedWeek.invites);
 
   const ctx: Ctx = { account, campaign, deps, budget, summary, run, windowEnd, notes: new Set() };
 
@@ -217,7 +220,7 @@ async function stepVisitors(ctx: Ctx) {
   }
   let done = 0;
   for (const v of viewers) {
-    if (done >= max) break;
+    if (done >= max || ctx.budget.invites <= 0) break;
     const { lead } = await upsertLead(ctx, v, "profilbesucher");
     if (!lead || lead.skipReason || !["neu", "besucht"].includes(lead.status)) continue;
     if (await isBlocked(ctx.account.id, lead)) {
@@ -246,6 +249,12 @@ async function invite(ctx: Ctx, lead: Lead): Promise<boolean> {
     ctx.budget.invites--;
     return true;
   } catch (e) {
+    if (e instanceof ProviderError && e.code === "invite_limit") {
+      // Nicht weiter gegen das Limit anlaufen: für den Rest des Laufs keine Einladungen mehr
+      ctx.budget.invites = 0;
+      await log({ accountId: ctx.account.id, campaignId: ctx.campaign.id, leadId: lead.id, level: "warnung", action: "Einladungslimit erreicht", detail: `LinkedIn nimmt gerade keine Einladung an (${lead.firstName} ${lead.lastName}). Keine weiteren Einladungen in diesem Lauf.` });
+      return false;
+    }
     if (e instanceof ProviderError && (e.code === "already_done" || e.code === "not_found")) {
       await db.update(leads).set({ skipReason: e.code === "already_done" ? "schon eingeladen" : "Profil nicht gefunden" }).where(eq(leads.id, lead.id));
       return false;

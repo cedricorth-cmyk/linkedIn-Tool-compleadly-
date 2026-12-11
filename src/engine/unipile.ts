@@ -50,7 +50,9 @@ export function toProviderError(status: number, data: Json): ProviderError {
   const detail = String(data.detail ?? data.title ?? data.message ?? `HTTP ${status}`);
   const msg = `Unipile ${status}: ${type || detail}`;
   const all = `${type} ${detail}`.toLowerCase();
-  if (/already_invited|cannot_resend|already_connected|already_following|already (invited|connected|following)/.test(all)) {
+  // "cannot_resend_yet": LinkedIn nimmt gerade keine Einladung an (Wochenlimit oder kürzlich zurückgezogen)
+  if (/cannot_resend/.test(all)) return new ProviderError("invite_limit", msg);
+  if (/already_invited|already_connected|already_following|already (invited|connected|following)/.test(all)) {
     return new ProviderError("already_done", msg);
   }
   if (status === 401) return new ProviderError("credentials", msg);

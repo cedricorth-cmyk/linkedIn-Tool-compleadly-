@@ -15,6 +15,7 @@ export function AccountForm({ account }: { account: LinkedinAccount }) {
   const l = account.limits;
   const fields: [string, string, number][] = [
     ["invitesPerDay", "Einladungen pro Tag", l.invitesPerDay],
+    ["invitesPerWeek", "Einladungen pro 7 Tage (höchstens)", l.invitesPerWeek ?? 100],
     ["visitsPerDay", "Profilbesuche pro Tag", l.visitsPerDay],
     ["messagesPerDay", "Nachrichten pro Tag", l.messagesPerDay],
     ["rampPerWeek", "Steigerung pro Woche (+)", l.rampPerWeek],

@@ -256,6 +256,7 @@ const accountSchema = z.object({
   name: z.string().trim().min(1, "Kontoname fehlt"),
   senderName: z.string().trim().max(80),
   invitesPerDay: int(0, 100),
+  invitesPerWeek: int(0, 200),
   visitsPerDay: int(0, 200),
   messagesPerDay: int(0, 100),
   rampPerWeek: int(0, 20),
@@ -273,7 +274,7 @@ export async function saveAccount(accountId: number, _prev: FormState, formData:
   await db.update(linkedinAccounts).set({ name, senderName, limits }).where(eq(linkedinAccounts.id, accountId));
   await addLog({
     accountId, action: "Einstellungen geändert",
-    detail: `Einladungen ${limits.invitesPerDay}, Besuche ${limits.visitsPerDay}, Nachrichten ${limits.messagesPerDay} pro Tag, Pause ${limits.delayMinSec}–${limits.delayMaxSec} s`,
+    detail: `Einladungen ${limits.invitesPerDay} pro Tag / ${limits.invitesPerWeek} pro 7 Tage, Besuche ${limits.visitsPerDay}, Nachrichten ${limits.messagesPerDay} pro Tag, Pause ${limits.delayMinSec}–${limits.delayMaxSec} s`,
   });
   revalidatePath("/", "layout");
   return { ok: "Gespeichert." };

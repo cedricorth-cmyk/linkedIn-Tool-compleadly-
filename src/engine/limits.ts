@@ -2,6 +2,13 @@ import type { AccountLimits } from "@/db/schema";
 import { randInt, type Rng } from "./rng";
 
 export const DEFAULT_DELAY = { min: 45, max: 150 };
+/** LinkedIn zählt Einladungen je 7 Tage. Ohne Premium liegt die Grenze erfahrungsgemäß bei 100 bis 150. */
+export const DEFAULT_INVITES_PER_WEEK = 100;
+
+/** Tagesbudget für Einladungen zusätzlich durch das Wochenlimit (rollierende 7 Tage) deckeln */
+export function capByWeek(dailyRemaining: number, perWeek: number | undefined, usedLast7Days: number): number {
+  return Math.max(0, Math.min(dailyRemaining, (perWeek ?? DEFAULT_INVITES_PER_WEEK) - usedLast7Days));
+}
 
 /**
  * Tageslimit mit langsamer Steigerung: Startwert + Steigerung je volle Woche,
