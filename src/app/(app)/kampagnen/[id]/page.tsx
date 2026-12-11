@@ -2,17 +2,18 @@ import { notFound } from "next/navigation";
 import { autoLimit } from "@/lib/auto-limits";
 import { DEFAULT_WITHDRAW_PER_DAY, todaysLimits } from "@/engine/limits";
 import Link from "next/link";
-import { and, asc, count, desc, eq, gte, inArray, max, sql } from "drizzle-orm";
-import { Target, CalendarClock, Eye, FlaskConical, Gauge, History, ListChecks, Mail, MailPlus, Play, Power, Send, ThumbsUp, Building2, UserPlus, Undo2, Zap } from "lucide-react";
+import { and, asc, count, desc, eq, gte, inArray, max } from "drizzle-orm";
+import { CalendarClock, Eye, FlaskConical, Gauge, History, ListChecks, Mail, MailPlus, Play, Power, Send, ThumbsUp, Building2, UserPlus, Undo2, Zap } from "lucide-react";
 import { db, schema } from "@/db";
 import { fmtDateTime } from "@/lib/format";
 import { startOfBerlinDay } from "@/engine/time";
 import { requireUser } from "@/lib/auth";
 import { ownAccount, ownCampaign } from "@/lib/access";
-import { deleteCampaign, dryRunCampaign, setCampaignAudience, startRunNow, toggleCampaign } from "../../actions";
+import { deleteCampaign, dryRunCampaign, startRunNow, toggleCampaign } from "../../actions";
 import { ConfirmButton } from "@/components/confirm-button";
 import { LeadImportForm } from "./form";
 import { campaignFunction } from "@/lib/campaign-functions";
+import { isSourceFn, sourceLabel } from "@/lib/lead-source";
 import { DEFAULT_ORDER, stepOrder } from "@/lib/step-order";
 import { CheckCircle2, ChevronRight, ListOrdered } from "lucide-react";
 
@@ -35,13 +36,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
       .where(and(eq(L.campaignId, campaign.id), gte(L.createdAt, since), eq(L.action, "Einladung gesendet"), eq(schema.leads.source, "profilbesucher"))),
     db.select({ action: L.action, at: max(L.createdAt) }).from(L).where(eq(L.campaignId, campaign.id)).groupBy(L.action),
   ]);
-  const [audiences, [aud], [found]] = await Promise.all([
-    db.select({ id: schema.targetAudiences.id, name: schema.targetAudiences.name, links: sql<number>`cardinality(${schema.targetAudiences.searchUrls})::int` })
-      .from(schema.targetAudiences).where(eq(schema.targetAudiences.accountId, campaign.accountId)).orderBy(asc(schema.targetAudiences.name)),
-    campaign.audienceId ? db.select({ id: schema.targetAudiences.id, name: schema.targetAudiences.name }).from(schema.targetAudiences).where(eq(schema.targetAudiences.id, campaign.audienceId)) : Promise.resolve([]),
-    db.select({ n: count(), open: sql<number>`count(*) filter (where ${schema.leads.status} = 'neu' and ${schema.leads.skipReason} is null)::int` })
-      .from(schema.leads).where(eq(schema.leads.campaignId, campaign.id)),
-  ]);
+  const audiences = await db.select({ id: schema.targetAudiences.id, name: schema.targetAudiences.name }).from(schema.targetAudiences).where(eq(schema.targetAudiences.accountId, campaign.accountId));
   const visitorInvites = bySource[0]?.n ?? 0;
   const doneToday = (key: string, action?: string) => {
     if (!action) return 0;
@@ -127,37 +122,6 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
           ))}
         </div>
       </section>
-      <section className={`card space-y-3 ${aud ? "" : "ring-2 ring-amber-300"}`}>
-        <div className="flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand"><Target size={19} /></span>
-          <div className="min-w-0 flex-1">
-            <h2 className="font-semibold">Zielgruppe: wen spricht diese Kampagne an?</h2>
-            {aud ? (
-              <p className="text-sm text-slate-600">
-                <Link href={`/zielgruppen/${aud.id}`} className="font-semibold">{aud.name}</Link>
-                {" "}· {campaign.searchUrls.length} Suchlink{campaign.searchUrls.length === 1 ? "" : "s"}
-                {campaign.searchExhaustedAt ? " · alle durchsucht" : campaign.searchUrls.length ? ` · Suchlink ${Math.min(campaign.searchIndex + 1, campaign.searchUrls.length)} in Arbeit` : ""}
-                {` · ${found?.n ?? 0} Personen gefunden, ${found?.open ?? 0} noch offen`}
-              </p>
-            ) : (
-              <p className="text-sm text-amber-800">Noch keine Zielgruppe gewählt. Ohne Zielgruppe findet die Kampagne keine neuen Personen zum Besuchen.</p>
-            )}
-          </div>
-          {aud && <Link href={`/zielgruppen/${aud.id}`} className="hidden shrink-0 items-center gap-1 text-sm sm:inline-flex">Ansehen <ChevronRight size={15} /></Link>}
-        </div>
-        <form action={setCampaignAudience.bind(null, campaign.id)} className="flex flex-wrap items-center gap-2">
-          <label className="sr-only" htmlFor="audienceId">Zielgruppe wählen</label>
-          <select className="input w-full min-w-0 sm:w-auto sm:flex-1 sm:max-w-md" id="audienceId" name="audienceId" defaultValue={campaign.audienceId ?? ""}>
-            <option value="">Keine Zielgruppe</option>
-            {audiences.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.links} Suchlink{a.links === 1 ? "" : "s"})</option>)}
-          </select>
-          <button className="btn-secondary">Zielgruppe übernehmen</button>
-        </form>
-        <p className="text-xs text-slate-500">
-          Eine Zielgruppe ist eine Liste von LinkedIn-Suchen. Die Kampagne besucht daraus Personen und lädt sie ein. Beim Wechseln beginnt die Suche wieder beim ersten Link.
-          Neue Zielgruppen legst du unter <Link href="/zielgruppen">Zielgruppen</Link> an.
-        </p>
-      </section>
       {fehlt && <p className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-800">Aktivieren geht erst, wenn {fehlt} einen Text hat (oder der Schritt auf 0 steht).</p>}
       {!fehlt && !campaign.active && (!campaign.message1.trim() || !campaign.message2.trim()) && (
         <p className="mb-4 rounded-md bg-slate-50 p-3 text-sm text-slate-600">Bitte bei Kampagnennachricht 1 und 2 die Texte für diese Kampagne eintragen.</p>
@@ -193,6 +157,11 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
                   <span className={`grid size-9 shrink-0 place-items-center rounded-lg ${off ? "bg-slate-100 text-slate-400" : "bg-emerald-50 text-emerald-600"}`}><f.Icon size={17} /></span>
                   <span className="min-w-0 flex-1">
                     <span className={`block font-semibold ${off ? "text-slate-400" : ""}`}>{f.name}</span>
+                    {(isSourceFn(f.key) || f.key === "besuchen") && !off && (
+                      <span className="block text-xs text-slate-500">
+                        Quelle: {f.key === "besuchen" ? (campaign.audienceId ? sourceLabel(`zielgruppe:${campaign.audienceId}`, audiences) : "keine Suche (nur importierte Leads)") : sourceLabel(s.sources?.[f.key], audiences)}
+                      </span>
+                    )}
                     {status && !off && (
                       <span className="flex items-center gap-1 text-xs text-slate-500">
                         {(done >= limit || exhausted) && <CheckCircle2 size={12} className="text-emerald-600" aria-hidden />}

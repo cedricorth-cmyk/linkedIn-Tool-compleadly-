@@ -99,6 +99,8 @@ export type CampaignSettings = {
   order?: string[];
   /** Tageslimit automatisch aus den Konto-Limits (wie „Vorgegeben“ in CompLeadly); fehlend = von Hand */
   auto?: Partial<Record<AutoFn, boolean>>;
+  /** Quelle je Funktion (Funktionsschlüssel -> Quelle, siehe lib/lead-source.ts); fehlend = Personen dieser Kampagne */
+  sources?: Record<string, string>;
 };
 
 export type AutoFn = "besuchen" | "einladen" | "nachricht1" | "nachricht2" | "zurueckziehen";
@@ -205,6 +207,8 @@ export const leads = pgTable("leads", {
   openProfile: boolean("open_profile").default(false).notNull(),
   inmailAt: timestamp("inmail_at", { withTimezone: true }),
   source: leadSource("source").default("zielgruppe").notNull(),
+  /** Zielgruppe, aus deren Suche die Person stammt (für „Quelle: Zielgruppe“ je Funktion) */
+  audienceId: integer("audience_id").references(() => targetAudiences.id, { onDelete: "set null" }),
   status: leadStatus("status").default("neu").notNull(),
   visitedAt: timestamp("visited_at", { withTimezone: true }),
   invitedAt: timestamp("invited_at", { withTimezone: true }),

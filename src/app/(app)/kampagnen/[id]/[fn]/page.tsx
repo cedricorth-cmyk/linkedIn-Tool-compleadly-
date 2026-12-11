@@ -8,6 +8,7 @@ import { requireUser } from "@/lib/auth";
 import { ownAccount, ownCampaign } from "@/lib/access";
 import { campaignFunction } from "@/lib/campaign-functions";
 import { FunctionForm } from "../form";
+import { isSourceFn } from "@/lib/lead-source";
 
 export default async function CampaignFunctionPage({ params }: PageProps<"/kampagnen/[id]/[fn]">) {
   const user = await requireUser();
@@ -16,7 +17,7 @@ export default async function CampaignFunctionPage({ params }: PageProps<"/kampa
   const f = campaignFunction(fn);
   if (!campaign || !f) notFound();
   const account = await ownAccount(user.id, campaign.accountId);
-  const audiences = fn === "besuchen"
+  const audiences = fn === "besuchen" || isSourceFn(fn)
     ? (await db.select().from(schema.targetAudiences).where(eq(schema.targetAudiences.accountId, account.id)).orderBy(asc(schema.targetAudiences.name)))
       .map((a) => ({ id: a.id, name: a.name, links: a.searchUrls.length }))
     : [];

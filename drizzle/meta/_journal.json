@@ -78,6 +78,13 @@
       "when": 1797006001737,
       "tag": "0010_lead_notiz",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797018614380,
+      "tag": "0011_lead_zielgruppe",
+      "breakpoints": true
     }
   ]
 }
