@@ -81,7 +81,7 @@ export default async function CampaignsPage() {
                         <span key={d} className={`rounded px-1 text-[10px] ${c.weekdays.includes(d) ? "bg-navy text-white" : "bg-slate-100 text-slate-400"}`}>{WEEKDAYS[d]}</span>
                       ))}
                     </div>
-                    {(c.searchUrls.length === 0 || c.searchExhaustedAt) && <p className="mt-1 text-xs text-amber-700">{c.searchExhaustedAt ? "Zielgruppe ausgeschöpft" : "Kein Suchlink"}</p>}
+                    {(c.searchUrls.length === 0 || c.searchExhaustedAt) && <Link href={`/kampagnen/${c.id}#schritt-besuchen`} className="mt-1 block text-xs !text-amber-700 underline">{c.searchExhaustedAt ? "Zielgruppe ausgeschöpft, neue Suchlinks eintragen" : "Kein Suchlink, Zielgruppe eintragen"}</Link>}
                   </td>
                   <td>
                     <span className={`pill ${c.active ? "bg-brand-soft text-brand" : "bg-slate-100 text-slate-500"}`}>

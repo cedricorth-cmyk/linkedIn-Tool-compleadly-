@@ -100,7 +100,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/einstel
       )}
 
 
-      <section className="card space-y-3">
+      <section id="claude" className="card scroll-mt-20 space-y-3">
         <h2 className="font-semibold">Claude-Zugang</h2>
         <p className="text-sm text-slate-600">
           Mit einem Schlüssel kann Claude deine Konten, Kampagnen, Leads, Antworten und Zahlen lesen. Mit „Lesen und bremsen“ kann Claude
@@ -143,7 +143,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/einstel
         )}
       </section>
 
-      <section className="card space-y-2">
+      <section id="profil" className="card scroll-mt-20 space-y-2">
         <h2 className="font-semibold">Eigenes Passwort</h2>
         <PasswordForm />
       </section>

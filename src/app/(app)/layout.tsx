@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { activeAccount } from "@/lib/access";
 import { NavLinks } from "@/components/nav-links";
+import { ProfileMenu } from "@/components/profile-menu";
 import { LegalLinks } from "@/components/legal-links";
 import { isLive } from "@/engine/providers";
 import { killSwitch, workerHeartbeat } from "@/engine/settings";
@@ -57,10 +58,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
             <Bell size={20} />
             {openReplies > 0 && <span className="absolute -right-0.5 -top-0.5 rounded-full bg-orange-500 px-1.5 text-[10px] font-bold text-white">{openReplies}</span>}
           </Link>
-          <div className="flex items-center gap-2 rounded-full border border-slate-200 py-1 pl-1 pr-3">
-            <span className="grid size-8 place-items-center rounded-full bg-brand-soft text-xs font-bold text-brand">{initials}</span>
-            <span className="hidden text-sm font-semibold sm:inline">{user.name}</span>
-          </div>
+          <ProfileMenu name={user.name} email={user.email} initials={initials} isAdmin={user.isAdmin} logout={logout} />
         </div>
       </header>
       <div className="flex flex-1 flex-col md:flex-row">
