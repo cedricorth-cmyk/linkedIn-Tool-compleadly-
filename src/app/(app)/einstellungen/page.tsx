@@ -9,7 +9,9 @@ import { unipileConfigured } from "@/engine/unipile";
 import { revokeClaudeToken, simulateWarning } from "../actions";
 import { listMcpTokens } from "@/mcp/tokens";
 import { fmtDateTime } from "@/lib/format";
-import { AccountForm, ClaudeTokenForm, ImportForm, LiveForm, PasswordForm, PlanForm } from "./forms";
+import { AccountForm, ClaudeTokenForm, ImportForm, LiveForm, PasswordForm, PlanForm, WeeklyForm } from "./forms";
+import { weeklyPrefs } from "@/engine/weekly";
+import { mailConfigured } from "@/engine/notify";
 import { todaysLimits } from "@/engine/limits";
 import { usedSince } from "@/engine/log";
 
@@ -39,6 +41,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/einstel
     listMcpTokens(user.id),
     db.select().from(mcpCalls).where(eq(mcpCalls.userId, user.id)).orderBy(desc(mcpCalls.id)).limit(10),
   ]);
+  const weekly = await weeklyPrefs(user.id);
   const mcpUrl = `${(process.env.APP_URL ?? "").replace(/\/$/, "")}/mcp`;
 
   return (
@@ -113,6 +116,16 @@ export default async function SettingsPage({ searchParams }: PageProps<"/einstel
         </section>
       )}
 
+
+      <section id="wochenbericht" className="card scroll-mt-20 space-y-3">
+        <h2 className="font-semibold">Wochenbericht</h2>
+        <p className="text-sm text-slate-600">
+          Einmal pro Woche: ob alles sauber durchgelaufen ist, was jedes Konto in den letzten 7 Tagen gemacht hat (mit Vergleich zur Vorwoche), Warnungen und Fehler.
+          {mailConfigured() ? " Kommt per Mail an deine Adresse und steht im Protokoll." : " Mailversand ist auf dem Server noch nicht eingerichtet: Der Bericht steht bis dahin nur im Protokoll."}
+        </p>
+        <WeeklyForm prefs={weekly} />
+        <Link href="/einstellungen/wochenbericht" className="text-sm">Bericht für die letzten 7 Tage jetzt ansehen</Link>
+      </section>
 
       <section id="claude" className="card scroll-mt-20 space-y-3">
         <h2 className="font-semibold">Claude-Zugang</h2>

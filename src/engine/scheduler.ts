@@ -7,6 +7,7 @@
  * - holt im Testbetrieb simulierte Antworten ab
  */
 import { and, eq, lt, lte } from "drizzle-orm";
+import { sendDueWeeklyReports } from "./weekly";
 import { db, schema } from "@/db";
 import type { LinkedinAccount } from "@/db/schema";
 import { handleIncomingMessage, handleNewRelation, syncRelations } from "./events";
@@ -59,6 +60,12 @@ export async function planDay(account: LinkedinAccount, now: Date) {
 export async function tick(deps: TickDeps) {
   const now = deps.now();
   await setSetting("worker_heartbeat", now.toISOString());
+  // Wochenbericht (auch bei Not-Aus, dann steht es im Bericht)
+  try {
+    await sendDueWeeklyReports(now);
+  } catch (e) {
+    console.error("Wochenbericht fehlgeschlagen:", e);
+  }
   // Not-Aus: nichts planen, nichts starten
   if (await killSwitch()) return;
 
