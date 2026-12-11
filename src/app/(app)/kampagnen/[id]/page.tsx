@@ -29,15 +29,15 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   const t = (a: string) => todayByAction.find((x) => x.action === a)?.n ?? 0;
   const s = campaign.settings;
   const steps = [
-    { name: "Profilbesucher einladen", Icon: UserPlus, max: s.visitorInvites.max, done: 0 },
-    { name: "Besuchen & Folgen", Icon: Eye, max: s.visitFollow.max, done: t("Profil besucht") },
-    { name: "InMail an offene Profile", Icon: MailPlus, max: s.inmail?.max ?? 0, done: t("InMail gesendet") },
-    { name: "Vernetzen", Icon: UserPlus, max: s.invites.max + s.visitorInvites.max, done: t("Einladung gesendet") },
-    { name: "Einladungen zurückziehen", Icon: Undo2, max: s.withdraw.max, done: t("Einladung zurückgezogen") },
-    { name: "Nachricht 1", Icon: Send, max: s.message1.max, done: t("Nachricht 1 gesendet") },
-    { name: "Nachricht 2", Icon: Mail, max: s.message2.max, done: t("Nachricht 2 gesendet") },
-    { name: "Beiträge liken", Icon: ThumbsUp, max: s.likePosts?.max ?? 0, done: t("Beitrag geliked") },
-    { name: "Unternehmensseiten folgen", Icon: Building2, max: s.followCompany?.max ?? 0, done: t("Unternehmensseite gefolgt") },
+    { a: "profilbesucher", name: "Profilbesucher einladen", Icon: UserPlus, max: s.visitorInvites.max, done: 0 },
+    { a: "besuchen", name: "Besuchen & Folgen", Icon: Eye, max: s.visitFollow.max, done: t("Profil besucht") },
+    { a: "inmail", name: "InMail an offene Profile", Icon: MailPlus, max: s.inmail?.max ?? 0, done: t("InMail gesendet") },
+    { a: "einladen", name: "Vernetzen", Icon: UserPlus, max: s.invites.max + s.visitorInvites.max, done: t("Einladung gesendet") },
+    { a: "zurueckziehen", name: "Einladungen zurückziehen", Icon: Undo2, max: s.withdraw.max, done: t("Einladung zurückgezogen") },
+    { a: "nachricht1", name: "Nachricht 1", Icon: Send, max: s.message1.max, done: t("Nachricht 1 gesendet") },
+    { a: "nachricht2", name: "Nachricht 2", Icon: Mail, max: s.message2.max, done: t("Nachricht 2 gesendet") },
+    { a: "liken", name: "Beiträge liken", Icon: ThumbsUp, max: s.likePosts?.max ?? 0, done: t("Beitrag geliked") },
+    { a: "firmen", name: "Unternehmensseiten folgen", Icon: Building2, max: s.followCompany?.max ?? 0, done: t("Unternehmensseite gefolgt") },
   ].filter((x, i) => i !== 0);
   const active = steps.filter((x) => x.max > 0);
   // Nur echte LinkedIn-Aktionen zählen, keine Verwaltungseinträge wie „Kampagne angelegt“
@@ -87,14 +87,14 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         </div>
         <div className="overflow-x-auto">
           <table className="table min-w-[640px]">
-            <thead><tr><th className="w-10">#</th><th>Funktion</th><th>Status</th><th>Fortschritt heute</th><th>Limit je Lauf</th></tr></thead>
+            <thead><tr><th className="w-10">#</th><th>Funktion</th><th>Status</th><th>Fortschritt heute</th><th>Limit je Lauf</th><th></th></tr></thead>
             <tbody>
               {steps.map((x, i) => {
                 const pct = x.max ? Math.min(100, Math.round((x.done / x.max) * 100)) : 0;
                 return (
                   <tr key={x.name} className={x.max ? "" : "opacity-50"}>
                     <td className="font-semibold">{i + 1}</td>
-                    <td><span className="flex items-center gap-3 font-semibold"><span className="grid size-8 place-items-center rounded-lg bg-emerald-50 text-emerald-600"><x.Icon size={16} /></span>{x.name}</span></td>
+                    <td><a href={`#schritt-${x.a}`} className="flex items-center gap-3 font-semibold !text-slate-800 hover:underline"><span className="grid size-8 place-items-center rounded-lg bg-emerald-50 text-emerald-600"><x.Icon size={16} /></span>{x.name}</a></td>
                     <td className="text-xs">{x.max ? (pct >= 100 ? "Tagespensum erreicht" : "aktiv") : <span className="inline-flex items-center gap-1"><Ban size={12} /> aus</span>}</td>
                     <td>
                       <div className="flex items-center gap-2">
@@ -103,6 +103,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
                       </div>
                     </td>
                     <td className="text-xs text-slate-600">{x.max || "–"}</td>
+                    <td><a href={`#schritt-${x.a}`} className="text-xs">Einstellungen</a></td>
                   </tr>
                 );
               })}
@@ -112,7 +113,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
       </section>
       {fehlt && <p className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-800">Aktivieren geht erst, wenn {fehlt} einen Text hat (oder der Schritt auf 0 steht).</p>}
       {!fehlt && !campaign.active && (!campaign.message1.trim() || !campaign.message2.trim()) && (
-        <p className="mb-4 rounded-md bg-slate-50 p-3 text-sm text-slate-600">Bitte unten die Nachrichtentexte für diese Kampagne eintragen.</p>
+        <p className="mb-4 rounded-md bg-slate-50 p-3 text-sm text-slate-600">Bitte unten bei Nachricht 1 und Nachricht 2 die Texte für diese Kampagne eintragen.</p>
       )}
       <CampaignForm campaign={campaign} senderName={account.senderName} />
       <section className="card space-y-2">
