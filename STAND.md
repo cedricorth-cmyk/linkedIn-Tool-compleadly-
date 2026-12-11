@@ -24,6 +24,7 @@ Auf Wunsch vorerst **nicht** enthalten: HubSpot-Übergabe und Montagsmeldung.
 - Wochenbericht je Nutzer (Standard Mo 14:30, in Einstellungen änderbar/abschaltbar): sauber oder „bitte ansehen“, Aktionen 7 Tage mit Vorwoche, Läufe, Warnungen. Per Mail, sobald SMTP eingerichtet ist, sonst im Protokoll. Vorschau: /einstellungen/wochenbericht.
 - Posteingang (Antworten): Chatliste mit Filtern Offen/Alle/Erledigt und Suche, Verlauf, Antwort von Hand zweistufig senden (zählt aufs Nachrichtenlimit, nie an Gesperrte, nicht bei Pause/Not-Aus), Infos zur Person. Ohne KI-Vorschläge.
 - Funktionsreihenfolge je Kampagne (Seite "Reihenfolge ändern"): Funktionen frei sortieren, entfernen, mehrfach einfügen (max. 20). Zweiter Durchgang nutzt dieselben Einstellungen und holt nur den Rest bis zum Tageslimit nach. Ohne eigene Reihenfolge gilt der Standard.
+- E-Mail-Versand: Einstellungen zeigen Status (ohne Passwort) und „Testmail an mich senden“. Zugangsdaten per deploy/smtp-eintragen.sh auf dem Server, Anleitung MAILVERSAND.md (Brevo).
 - Platzhalter `{{anrede}}`, `{{vorname}}`, `{{nachname}}`, `{{firma}}`, `{{absender}}` mit Live-Vorschau
 - Zielgruppe: mehrere LinkedIn-Suchlinks je Kampagne (werden nacheinander abgearbeitet), dazu Lead-Import per CSV. Dubletten und Gesperrte werden übersprungen.
 - Ablauf je Lauf: Profilbesucher einladen, Besuchen und Folgen, **InMails an offene Profile**, Einladungen, Zurückziehen, Nachricht 1, Nachricht 2, **Beiträge liken**, **Unternehmensseiten folgen**

@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import type { AccountLimits, LimitProfile, LinkedinAccount, LinkedinPlan } from "@/db/schema";
 import { LIMIT_PRESETS, PLAN_LABEL, presetFor } from "@/lib/defaults";
-import { changePassword, createClaudeToken, importCompleadly, saveAccount, saveWeeklySettings, setLinkedinPlan, setLive, type FormState } from "../actions";
+import { changePassword, createClaudeToken, importCompleadly, saveAccount, saveWeeklySettings, sendTestMail, setLinkedinPlan, setLive, type FormState } from "../actions";
 
 function Status({ state }: { state: FormState }) {
   if (state?.ok) return <span className="text-sm text-emerald-700">{state.ok}</span>;
@@ -274,6 +274,16 @@ export function WeeklyForm({ prefs }: { prefs: { on: boolean; weekday: number; t
         <button className="btn-primary" disabled={pending}>{pending ? "Speichern …" : "Speichern"}</button>
         <Status state={state} />
       </div>
+    </form>
+  );
+}
+
+export function TestMailForm() {
+  const [state, action, pending] = useActionState(sendTestMail, undefined);
+  return (
+    <form action={action} className="flex flex-wrap items-center gap-3">
+      <button className="btn-secondary" disabled={pending}>{pending ? "Senden …" : "Testmail an mich senden"}</button>
+      <Status state={state} />
     </form>
   );
 }

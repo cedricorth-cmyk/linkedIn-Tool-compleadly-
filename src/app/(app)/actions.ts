@@ -30,6 +30,7 @@ import { dryRun } from "@/engine/dryrun";
 import { PROBE_MAX_AGE_MIN } from "@/engine/approved";
 import { setSetting } from "@/engine/settings";
 import { createMcpToken, revokeMcpToken } from "@/mcp/tokens";
+import { mailConfigured, sendMail } from "@/engine/notify";
 
 const { users, linkedinAccounts, campaigns, leads, blocklist, runs, targetAudiences } = schema;
 
@@ -799,4 +800,17 @@ export async function editStepOrder(campaignId: number, formData: FormData) {
   await db.update(campaigns).set({ settings: { ...campaign.settings, order } }).where(eq(campaigns.id, campaignId));
   await addLog({ accountId: campaign.accountId, campaignId, action: "Reihenfolge geändert", detail: order.join(" → ") });
   revalidatePath(`/kampagnen/${campaignId}`, "layout");
+}
+
+/* ---------- E-Mail-Versand: Testmail ---------- */
+
+export async function sendTestMail(_prev: FormState): Promise<FormState> {
+  const user = await requireUser();
+  if (!mailConfigured()) return { error: "Mailversand ist auf dem Server noch nicht eingerichtet." };
+  try {
+    await sendMail(user.email, "Testmail aus dem LinkedIn-Tool", "Diese Mail kommt aus dem LinkedIn-Tool. Wenn du sie liest, funktioniert der Mailversand (Pause-Meldungen, Wochenbericht, Passwort vergessen).");
+    return { ok: `Testmail an ${user.email} gesendet. Bitte auch im Spam-Ordner nachsehen.` };
+  } catch (e) {
+    return { error: `Senden fehlgeschlagen: ${(e as Error).message.slice(0, 200)}` };
+  }
 }
