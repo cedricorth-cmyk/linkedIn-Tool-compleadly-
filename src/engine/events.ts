@@ -2,9 +2,9 @@
  * Reaktionen auf Ereignisse von LinkedIn: neue Nachricht, angenommene Einladung, Kontostatus.
  * Kommen im echten Betrieb als Unipile-Webhook, im Testbetrieb vom Simulator.
  */
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import type { LinkedinAccount } from "@/db/schema";
+import type { AccountLimits, LinkedinAccount } from "@/db/schema";
 import { log } from "./log";
 import { sendMail } from "./notify";
 import { isOptOut } from "./optout";
@@ -12,7 +12,7 @@ import { randInt, type Rng } from "./rng";
 import type { LinkedInProvider } from "./provider";
 import { fmtBerlin } from "./format";
 
-const { leads, linkedinAccounts, messages, blocklist, webhookEvents, users, runs } = schema;
+const { leads, linkedinAccounts, messages, blocklist, webhookEvents, users, runs, logEntries } = schema;
 
 /** true, wenn das Ereignis neu ist (Webhooks können doppelt kommen) */
 export async function firstTime(eventId: string): Promise<boolean> {
@@ -106,20 +106,68 @@ export async function syncRelations(account: LinkedinAccount, provider: LinkedIn
   return n;
 }
 
-/** Konto sofort pausieren (48 bis 72 Std.) und Bescheid geben */
+/** Startwerte nach einer Warnung halbieren (wie CompLeadly: Neustart mit wenig, dann wieder steigern) */
+export function recoveryLimits(limits: AccountLimits): AccountLimits {
+  if (limits.profile === "test") return limits;
+  const half = (n: number) => Math.max(1, Math.ceil(n / 2));
+  return {
+    ...limits,
+    profile: "eigen",
+    invitesPerDay: half(limits.invitesPerDay),
+    visitsPerDay: half(limits.visitsPerDay),
+    messagesPerDay: half(limits.messagesPerDay),
+    // Ohne Steigerung käme das Konto nie zurück auf die Obergrenze
+    rampPerWeek: Math.max(limits.rampPerWeek, 1),
+  };
+}
+
+const RECOVERY_STEPS = [
+  "1. Öffne LinkedIn selbst im Browser oder in der App und lies den Hinweis genau.",
+  "2. Fragt LinkedIn nach dem Grund (\"Kontakt\"), beantworte die Fragen sachlich und wahr.",
+  "3. Verlangt LinkedIn einen Ausweis, lade ihn direkt bei LinkedIn hoch. Nach einer Ablehnung 24 Std. warten.",
+  "4. Ist die Verbindung getrennt, verbinde das Konto in der App unter Einstellungen neu.",
+  "5. Starte nicht vor Ende der Pause. Das Tool fährt danach mit halbierten Startwerten wieder an.",
+].join("\n");
+
+/** Auto-Pausen der letzten 90 Tage (ohne die aktuelle) */
+async function recentAutoPauses(accountId: number, now: Date) {
+  const since = new Date(now.getTime() - 90 * 86400_000);
+  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(logEntries)
+    .where(and(eq(logEntries.accountId, accountId), eq(logEntries.action, "Automatisch pausiert"), gte(logEntries.createdAt, since)));
+  return r?.n ?? 0;
+}
+
+/**
+ * Konto sofort pausieren und Bescheid geben. Erste Warnung in 90 Tagen: 48 bis 54 Std.,
+ * jede weitere: 66 bis 72 Std. (CompLeadly: 48 Std., ab dem zweiten Mal 72 Std.).
+ */
 export async function autoPause(account: LinkedinAccount, reason: string, rng: Rng, now = new Date()) {
-  const hours = randInt(rng, 48, 72);
+  const [current] = await db.select().from(linkedinAccounts).where(eq(linkedinAccounts.id, account.id));
+  // Läuft schon eine Auto-Pause, nicht verlängern und keine zweite Mail schicken
+  if (current?.paused && current.pausedUntil && current.pausedUntil > now && current.pauseReason?.startsWith("Automatisch")) {
+    await log({ accountId: account.id, level: "warnung", action: "Weitere Warnung während der Pause", detail: reason });
+    return current.pausedUntil;
+  }
+  const earlier = await recentAutoPauses(account.id, now);
+  const hours = earlier === 0 ? randInt(rng, 48, 54) : randInt(rng, 66, 72);
   const until = new Date(now.getTime() + hours * 3600_000);
-  // Nach einer Warnung von LinkedIn startet die Steigerung der Limits neu (wieder ab den Startwerten)
-  await db.update(linkedinAccounts).set({ paused: true, pausedUntil: until, pauseReason: `Automatisch: ${reason}`, rampStartedAt: until })
+  const limits = recoveryLimits((current ?? account).limits);
+  // Nach einer Warnung startet die Steigerung der Limits neu, ab den halbierten Startwerten
+  await db.update(linkedinAccounts).set({ paused: true, pausedUntil: until, pauseReason: `Automatisch: ${reason}`, rampStartedAt: until, limits })
     .where(eq(linkedinAccounts.id, account.id));
   await db.update(runs).set({ status: "abgebrochen", finishedAt: now, error: `Auto-Pause: ${reason}` })
     .where(and(eq(runs.accountId, account.id), eq(runs.status, "geplant")));
-  await log({ accountId: account.id, level: "fehler", action: "Automatisch pausiert", detail: `${reason}. Pause für ${hours} Std. bis ${fmtBerlin(until)}` });
+  const nth = earlier === 0 ? "erste Warnung in 90 Tagen" : `${earlier + 1}. Warnung in 90 Tagen`;
+  await log({ accountId: account.id, level: "fehler", action: "Automatisch pausiert", detail: `${reason}. ${nth}, Pause für ${hours} Std. bis ${fmtBerlin(until)}` });
+  const before = (current ?? account).limits;
+  if (limits !== before) {
+    await log({ accountId: account.id, level: "warnung", action: "Limits gesenkt",
+      detail: `Startwerte je Tag: Einladungen ${before.invitesPerDay} → ${limits.invitesPerDay}, Besuche ${before.visitsPerDay} → ${limits.visitsPerDay}, Nachrichten ${before.messagesPerDay} → ${limits.messagesPerDay}` });
+  }
   const [user] = await db.select().from(users).where(eq(users.id, account.userId));
   if (user) {
     await sendMail(user.email, `LinkedIn-Outreach pausiert: ${account.name}`,
-      `Hallo ${user.name},\n\ndas Konto "${account.name}" wurde automatisch pausiert.\n\nGrund: ${reason}\nPause bis: ${fmtBerlin(until)}\n\nBitte prüfe LinkedIn, bevor du wieder startest. Fortsetzen geht jederzeit in der App unter Übersicht.\n`,
+      `Hallo ${user.name},\n\ndas Konto "${account.name}" wurde automatisch pausiert (${nth}).\n\nGrund: ${reason}\nPause bis: ${fmtBerlin(until)}\n\nSo geht es weiter:\n${RECOVERY_STEPS}\n\nFortsetzen geht in der App unter Übersicht. Bitte erst, wenn LinkedIn wieder normal läuft.\n`,
     ).catch(async (e) => log({ accountId: account.id, level: "fehler", action: "Meldung nicht zugestellt", detail: (e as Error).message }));
   }
   return until;

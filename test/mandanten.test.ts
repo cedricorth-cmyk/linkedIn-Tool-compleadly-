@@ -27,6 +27,38 @@ describe("Mehrere Konten und Webhooks", () => {
     expect(fresh.rampStartedAt.getTime()).toBe(until.getTime());
   });
 
+  it("pausiert beim ersten Mal 48 bis 54 Std., danach 66 bis 72 Std., und halbiert die Startwerte", async () => {
+    const { account } = await setup({ limits: { invitesPerDay: 12, visitsPerDay: 30, messagesPerDay: 9, rampPerWeek: 0, profile: "eingespielt" } });
+    const t0 = new Date("2026-12-01T10:00:00Z");
+    const u1 = await autoPause(account, "Test 1", seededRng(2), t0);
+    const h1 = (u1.getTime() - t0.getTime()) / 3600_000;
+    expect(h1).toBeGreaterThanOrEqual(48);
+    expect(h1).toBeLessThanOrEqual(54);
+    const [a1] = await db.select().from(schema.linkedinAccounts).where(eq(schema.linkedinAccounts.id, account.id));
+    expect(a1.limits).toMatchObject({ invitesPerDay: 6, visitsPerDay: 15, messagesPerDay: 5, rampPerWeek: 1, profile: "eigen" });
+
+    // Weitere Warnung während der Pause: keine Verlängerung, keine zweite Halbierung
+    const again = await autoPause(a1, "Test 1b", seededRng(3), new Date(t0.getTime() + 3600_000));
+    expect(again.getTime()).toBe(u1.getTime());
+    const [a1b] = await db.select().from(schema.linkedinAccounts).where(eq(schema.linkedinAccounts.id, account.id));
+    expect(a1b.limits.invitesPerDay).toBe(6);
+
+    // Zweite Warnung nach der Pause: länger
+    const t2 = new Date(u1.getTime() + 86400_000);
+    const u2 = await autoPause(a1b, "Test 2", seededRng(4), t2);
+    const h2 = (u2.getTime() - t2.getTime()) / 3600_000;
+    expect(h2).toBeGreaterThanOrEqual(66);
+    expect(h2).toBeLessThanOrEqual(72);
+    const [a2] = await db.select().from(schema.linkedinAccounts).where(eq(schema.linkedinAccounts.id, account.id));
+    expect(a2.limits.invitesPerDay).toBe(3);
+  });
+
+  it("lässt Testkonten bei einer Pause unverändert", async () => {
+    const { recoveryLimits } = await import("@/engine/events");
+    const l = { invitesPerDay: 1, visitsPerDay: 3, messagesPerDay: 1, rampPerWeek: 0, profile: "test" as const };
+    expect(recoveryLimits(l)).toBe(l);
+  });
+
   it("verarbeitet ein Kontostatus-Ereignis per Webhook genau einmal", async () => {
     process.env.UNIPILE_WEBHOOK_SECRET = "geheim-test";
     const { account } = await setup();

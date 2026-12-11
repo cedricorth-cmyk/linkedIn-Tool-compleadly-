@@ -22,7 +22,7 @@ Auf Wunsch vorerst **nicht** enthalten: HubSpot-Übergabe und Montagsmeldung.
 - Ablauf je Lauf: Profilbesucher einladen, Besuchen und Folgen, **InMails an offene Profile**, Einladungen, Zurückziehen, Nachricht 1, Nachricht 2, **Beiträge liken**, **Unternehmensseiten folgen**
 - Tageslimits je Konto mit wöchentlicher Steigerung, zufällige Pausen zwischen Aktionen
 - Stopp bei Antwort, Absagen automatisch auf die Sperrliste, jede Nachricht nur einmal (auch auf Datenbank-Ebene)
-- Auto-Pause 48 bis 72 Std. bei Warnung, Einschränkung oder Verbindungsabbruch, Meldung per E-Mail
+- Auto-Pause bei Warnung, Einschränkung oder Verbindungsabbruch: erste in 90 Tagen 48 bis 54 Std., jede weitere 66 bis 72 Std. (wie CompLeadly 48/72). Weitere Warnungen während der Pause verlängern nicht. E-Mail mit Schritten zur Wiederherstellung
 - **Probelauf**: zeigt mit Texten, was ein Lauf jetzt tun würde, ohne etwas zu senden oder zu ändern
 - **Not-Aus** für alle Konten (Verwaltung), Warnung, wenn der Hintergrund-Prozess ausfällt
 - **CompLeadly-Import**: Leads, Status, Vernetzungsdatum und Chat-Verläufe (CSV oder JSON im CompLeadly-Format). Standard: alle gesperrt. Optional „Laufende Sequenzen fortsetzen“ für eindeutige Fälle.
@@ -37,7 +37,7 @@ Auf Wunsch vorerst **nicht** enthalten: HubSpot-Übergabe und Montagsmeldung.
 Ergebnis im Detail: `PRUEFUNG.md`. Behoben:
 - Ein LinkedIn-Konto lässt sich nur noch einmal im Tool verbinden (sonst doppelte Automatik)
 - Webhook: schlägt die Verarbeitung fehl, wird die Wiederholung von Unipile nicht mehr verworfen
-- Nach einer Auto-Pause starten die Limits wieder bei den Startwerten
+- Nach einer Auto-Pause werden die Startwerte halbiert (Testkonten bleiben gleich), die Steigerung beginnt neu (mind. +1 je Woche); im Protokoll steht "Limits gesenkt"
 - Anrede mit Titel: „Herr Dr. Müller“, Geschlecht auch bei „Dr. Hans“ erkannt
 - Texthinweise in der Kampagne: über 300 Zeichen, Links, Preise
 - Wochenlimit für Einladungen je Konto (Standard 100 in rollierenden 7 Tagen), einstellbar
